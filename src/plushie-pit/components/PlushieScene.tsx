@@ -22,7 +22,6 @@ interface PlushieSceneProps {
   maxCount: number;
   config: PhysicsSquishConfig;
   backgroundColor: string;
-  boopSignal: number;
   onSpawnAt: (x: number, y: number, z?: number) => void;
 }
 
@@ -34,14 +33,17 @@ const _tmpAccel = new THREE.Vector3();
 const _tmpForce = new THREE.Vector3();
 const _tmpTorque = new THREE.Vector3();
 const _tmpCursorDelta = new THREE.Vector3();
+const _tmpGrabTarget = new THREE.Vector3();
 const _neighborScratch = Array.from({ length: MAX_SQUISH_NEIGHBORS }, () => ({
   distSq: Infinity,
   index: -1,
 }));
 
+const DRAG_THRESHOLD_WORLD = 0.14;
+
 /**
- * Keeps the portrait container (4.4 × 5.4) comfortably framed across desktop
- * and narrow mobile screens with room for the floating dock below.
+ * Keeps the portrait container (5.4 × 6.4) comfortably framed across desktop
+ * and narrow mobile screens with generous breathing room above the floating dock.
  */
 function ResponsiveCameraRig({ container }: { container: ContainerDimensions }) {
   const { camera, size } = useThree();
@@ -53,17 +55,16 @@ function ResponsiveCameraRig({ container }: { container: ContainerDimensions }) 
     const halfTanV = Math.tan(vFovRad * 0.5);
     const halfTanH = halfTanV * aspect;
 
-    // Leave comfortable gallery margins (extra bottom breathing room for the dock)
-    const targetH = container.height * 1.52;
-    const targetW = container.width * 1.42;
+    // Comfortable gallery margins with extra bottom room for the floating dock
+    const targetH = container.height * 1.48;
+    const targetW = container.width * 1.4;
 
     const distV = (targetH * 0.5) / halfTanV;
     const distH = (targetW * 0.5) / halfTanH;
-    const zDist = Math.max(distV, distH, 10.4);
+    const zDist = Math.max(distV, distH, 11.8);
 
-    // Shift camera target slightly downward so the portrait pile floats cleanly above the dock
-    camera.position.set(0, -0.28, zDist);
-    camera.lookAt(0, -0.34, 0);
+    camera.position.set(0, -0.32, zDist);
+    camera.lookAt(0, -0.36, 0);
     camera.updateProjectionMatrix();
   }, [camera, size.width, size.height, container.height, container.width]);
 
@@ -77,7 +78,6 @@ export function PlushieScene({
   maxCount,
   config,
   backgroundColor,
-  boopSignal,
   onSpawnAt,
 }: PlushieSceneProps) {
   const handlesRef = useRef<Map<number, PlushieRuntimeHandle>>(new Map());
@@ -102,6 +102,12 @@ export function PlushieScene({
     velocity: new THREE.Vector3(),
     activity: 0,
     pokePulse: 0,
+    isPointerDown: false,
+    isDragging: false,
+    downPos: new THREE.Vector3(),
+    downTime: 0,
+    grabbedId: null,
+    grabOffset: new THREE.Vector3(),
   });
 
   const registerHandle = useCallback((id: number, handle: PlushieRuntimeHandle) => {
@@ -112,41 +118,72 @@ export function PlushieScene({
     handlesRef.current.delete(id);
   }, []);
 
-  // Boop button: playful mass-normalized upward/outward wave impulse + gentle spin
-  const lastBoopRef = useRef(boopSignal);
-  useEffect(() => {
-    if (boopSignal === lastBoopRef.current) return;
-    lastBoopRef.current = boopSignal;
-
+  // Soft radial spread burst on tap (replaces Boop button with direct spatial interaction)
+  const triggerTapSpread = useCallback((tapX: number, tapY: number, tapZ: number) => {
+    const spreadRadius = 3.8;
     handlesRef.current.forEach((h) => {
       try {
         const pos = h.body.translation();
+        const dx = pos.x - tapX;
+        const dy = pos.y - tapY;
+        const dz = (pos.z - tapZ) * 0.65;
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist > spreadRadius) return;
+
+        const falloff = Math.pow(1 - dist / spreadRadius, 1.35);
         const mass = Math.max(0.15, h.body.mass());
-        const radialLen = Math.hypot(pos.x, pos.y) || 1;
-        const ix = ((pos.x / radialLen) * 0.85 + (Math.random() - 0.5) * 0.9) * mass;
-        const iy = (2.1 + Math.random() * 1.1) * mass;
-        const iz = (Math.random() - 0.5) * 0.45 * mass;
-        h.body.applyImpulse({ x: ix, y: iy, z: iz }, true);
-        h.body.applyTorqueImpulse(
+        const invDist = dist > 1e-4 ? 1 / dist : 0;
+
+        // If tapped dead-center on a plushie, pick a soft random radial direction
+        const dirX = dist > 1e-4 ? dx * invDist : Math.cos(h.id * 2.399);
+        const dirY = dist > 1e-4 ? dy * invDist : Math.sin(h.id * 2.399);
+        const dirZ = dist > 1e-4 ? dz * invDist : (Math.random() - 0.5) * 0.5;
+
+        const strength = (1.65 + falloff * 2.65) * falloff * mass;
+        h.body.applyImpulse(
           {
-            x: (Math.random() - 0.5) * 0.16 * mass,
-            y: (Math.random() - 0.5) * 0.16 * mass,
-            z: (Math.random() - 0.5) * 0.16 * mass,
+            x: dirX * strength,
+            y: dirY * strength,
+            z: dirZ * strength * 0.55,
           },
           true,
         );
-        h.squashVelocity += 3.2;
+        h.body.applyTorqueImpulse(
+          {
+            x: -dirY * 0.14 * falloff * mass,
+            y: dirX * 0.14 * falloff * mass,
+            z: (Math.random() - 0.5) * 0.12 * falloff * mass,
+          },
+          true,
+        );
+        h.squashVelocity += 3.0 * falloff;
       } catch {
-        // Ignore if body was just unmounted
+        // Ignore bodies in teardown
       }
     });
-  }, [boopSignal]);
+  }, []);
+
+  // Global pointerup safeguard so releasing outside the canvas never leaves drag stuck
+  useEffect(() => {
+    const handleWindowPointerUp = () => {
+      const c = cursorRef.current;
+      c.isPointerDown = false;
+      c.isDragging = false;
+      c.grabbedId = null;
+    };
+    window.addEventListener('pointerup', handleWindowPointerUp);
+    window.addEventListener('pointercancel', handleWindowPointerUp);
+    return () => {
+      window.removeEventListener('pointerup', handleWindowPointerUp);
+      window.removeEventListener('pointercancel', handleWindowPointerUp);
+    };
+  }, []);
 
   // Clamp spawn coordinates safely inside the invisible portrait cavity
   const clampToContainer = useCallback(
     (x: number, y: number): [number, number] => {
-      const padX = Math.max(0.55, container.width * 0.12);
-      const padY = Math.max(0.55, container.height * 0.1);
+      const padX = Math.max(0.58, container.width * 0.11);
+      const padY = Math.max(0.58, container.height * 0.095);
       return [
         THREE.MathUtils.clamp(x, -container.width * 0.5 + padX, container.width * 0.5 - padX),
         THREE.MathUtils.clamp(y, -container.height * 0.5 + padY, container.height * 0.5 - padY),
@@ -159,7 +196,7 @@ export function PlushieScene({
     (e: ThreeEvent<PointerEvent>) => {
       const c = cursorRef.current;
       c.active = true;
-      c.target.set(e.point.x, e.point.y, container.depth * 0.24);
+      c.target.set(e.point.x, e.point.y, container.depth * 0.18);
       c.position.copy(c.target);
 
       // Immediate juicy spawn on first hover when pit is empty
@@ -177,9 +214,21 @@ export function PlushieScene({
     (e: ThreeEvent<PointerEvent>) => {
       const c = cursorRef.current;
       c.active = true;
-      c.target.set(e.point.x, e.point.y, container.depth * 0.24);
+      c.target.set(e.point.x, e.point.y, container.depth * 0.18);
 
-      if (isFullRef.current) return;
+      // Disambiguate click-drag from tap after small hysteresis threshold
+      if (c.isPointerDown && !c.isDragging) {
+        const moved = Math.hypot(
+          e.point.x - c.downPos.x,
+          e.point.y - c.downPos.y,
+        );
+        if (moved >= DRAG_THRESHOLD_WORLD) {
+          c.isDragging = true;
+        }
+      }
+
+      // Pause hover-spawning while actively dragging plushies around
+      if (c.isDragging || isFullRef.current) return;
 
       const now = performance.now();
       const dtMs = now - lastSpawnTimeRef.current;
@@ -188,11 +237,10 @@ export function PlushieScene({
         e.point.y - lastSpawnPosRef.current.y,
       );
 
-      // Smooth hover-to-spawn rhythm: spawn as cursor glides across the frame
       if ((dtMs >= 95 && distMoved >= 0.24) || dtMs >= 260) {
         const [sx, sy] = clampToContainer(
-          e.point.x + (Math.random() - 0.5) * 0.18,
-          e.point.y + (Math.random() - 0.5) * 0.18,
+          e.point.x + (Math.random() - 0.5) * 0.22,
+          e.point.y + (Math.random() - 0.5) * 0.22,
         );
         lastSpawnTimeRef.current = now;
         lastSpawnPosRef.current.set(e.point.x, e.point.y);
@@ -203,28 +251,75 @@ export function PlushieScene({
   );
 
   const handlePointerLeave = useCallback(() => {
-    cursorRef.current.active = false;
+    const c = cursorRef.current;
+    if (!c.isDragging) {
+      c.active = false;
+    }
   }, []);
 
   const handlePointerDown = useCallback(
     (e: ThreeEvent<PointerEvent>) => {
       const c = cursorRef.current;
-      c.active = true;
-      c.target.set(e.point.x, e.point.y, container.depth * 0.24);
-      c.pokePulse = 1.0;
+      const px = e.point.x;
+      const py = e.point.y;
+      const pz = container.depth * 0.18;
 
-      // Also spawn on tap/click (great for touch devices) if not yet full
-      if (!isFullRef.current) {
-        const [sx, sy] = clampToContainer(e.point.x, e.point.y);
-        lastSpawnTimeRef.current = performance.now();
-        lastSpawnPosRef.current.set(sx, sy);
-        onSpawnAt(sx, sy);
-      }
+      c.active = true;
+      c.target.set(px, py, pz);
+      c.position.set(px, py, pz);
+      c.isPointerDown = true;
+      c.isDragging = false;
+      c.downPos.set(px, py, pz);
+      c.downTime = performance.now();
+      c.grabbedId = null;
+
+      // Find nearest plushie within grab radius and preserve its grab offset (1:1 tracking)
+      let bestId: number | null = null;
+      let bestDistSq = 1.35 * 1.35;
+      handlesRef.current.forEach((h) => {
+        const dx = h.worldPos.x - px;
+        const dy = h.worldPos.y - py;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          bestId = h.id;
+          c.grabOffset.set(dx, dy, h.worldPos.z - pz);
+        }
+      });
+      c.grabbedId = bestId;
     },
-    [clampToContainer, container.depth, onSpawnAt],
+    [container.depth],
   );
 
-  // Main 60fps physics, squash & stretch, and vertex squish shader loop
+  const handlePointerUp = useCallback(
+    (e: ThreeEvent<PointerEvent>) => {
+      const c = cursorRef.current;
+      const wasDown = c.isPointerDown;
+      const wasDragging = c.isDragging;
+      const elapsed = performance.now() - c.downTime;
+
+      c.isPointerDown = false;
+      c.isDragging = false;
+      c.grabbedId = null;
+
+      // Clean tap (short press without dragging): emit soft radial spread wave!
+      if (wasDown && !wasDragging && elapsed < 360) {
+        c.pokePulse = 1.0;
+        triggerTapSpread(e.point.x, e.point.y, container.depth * 0.12);
+
+        // On touch/click when not yet full, also spawn a plushie if the pit has very few
+        if (!isFullRef.current && handlesRef.current.size < 3) {
+          const [sx, sy] = clampToContainer(e.point.x, e.point.y);
+          lastSpawnTimeRef.current = performance.now();
+          lastSpawnPosRef.current.set(sx, sy);
+          onSpawnAt(sx, sy);
+        }
+      }
+    },
+    [clampToContainer, container.depth, onSpawnAt, triggerTapSpread],
+  );
+
+  // Main 60fps zero-G physics, wind/turbulence, drag, squash & stretch, and squish shader loop
   useFrame((_state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
     const nowSec = performance.now() * 0.001;
@@ -235,12 +330,12 @@ export function PlushieScene({
     const prevX = cursor.position.x;
     const prevY = cursor.position.y;
     const prevZ = cursor.position.z;
-    const lerpAlpha = 1 - Math.exp(-22 * dt);
+    const lerpAlpha = 1 - Math.exp(-(cursor.isDragging ? 30 : 22) * dt);
     cursor.position.lerp(cursor.target, lerpAlpha);
     const invDt = dt > 1e-4 ? 1 / dt : 60;
     cursor.velocity.set(
-      THREE.MathUtils.clamp((cursor.position.x - prevX) * invDt, -14, 14),
-      THREE.MathUtils.clamp((cursor.position.y - prevY) * invDt, -14, 14),
+      THREE.MathUtils.clamp((cursor.position.x - prevX) * invDt, -16, 16),
+      THREE.MathUtils.clamp((cursor.position.y - prevY) * invDt, -16, 16),
       THREE.MathUtils.clamp((cursor.position.z - prevZ) * invDt, -6, 6),
     );
 
@@ -270,30 +365,92 @@ export function PlushieScene({
     const count = handles.length;
     if (count === 0) return;
 
-    const cursorPushRadius = 1.55;
+    const cursorPushRadius = 1.65;
     const cursorPushRadiusSq = cursorPushRadius * cursorPushRadius;
-    const cozyCenterY = -0.18;
+    const dragClusterRadius = 2.0;
+    const dragClusterRadiusSq = dragClusterRadius * dragClusterRadius;
 
-    // 3. Per-plushie forces, pop-in, squash & stretch, and squish shader uniforms
+    // 3. Per-plushie zero-G forces, turbulence, drag, squash & stretch, and squish uniforms
     for (let i = 0; i < count; i++) {
       const h = handles[i];
       const uniforms = h.material.userData.squishUniforms;
+      const mass = Math.max(0.15, h.body.mass());
 
-      // 3a. Cozy inward packing pull (gently nests plushies into the portrait frame)
-      const dxC = -h.worldPos.x;
-      const dyC = cozyCenterY - h.worldPos.y;
-      const dzC = -h.worldPos.z;
+      // 3a. Cozy inward packing pull toward exact zero-G portrait center (0, 0, 0)
       _tmpForce.set(
-        dxC * cfg.cozyPull * 0.48,
-        dyC * cfg.cozyPull * 0.34,
-        dzC * cfg.cozyPull * 1.15,
+        -h.worldPos.x * cfg.cozyPull * 0.42,
+        -h.worldPos.y * cfg.cozyPull * 0.34,
+        -h.worldPos.z * cfg.cozyPull * 1.05,
       );
 
-      // 3b. Cursor push, stir & poke forces
+      // 3b. Continuous ambient wind / zero-G turbulence so plushies stay alive, drifting & turning
+      if (cfg.turbulence > 0.001) {
+        const phase = h.id * 1.6180339;
+        const px = h.worldPos.x * 0.65;
+        const py = h.worldPos.y * 0.65;
+        const pz = h.worldPos.z * 0.85;
+
+        const windX =
+          Math.sin(nowSec * 0.85 + py + phase) * 0.62 +
+          Math.cos(nowSec * 1.45 - pz + phase * 0.7) * 0.38;
+        const windY =
+          Math.cos(nowSec * 0.78 + px + phase * 1.13) * 0.62 +
+          Math.sin(nowSec * 1.32 + pz - phase * 0.5) * 0.38;
+        const windZ =
+          Math.sin(nowSec * 0.92 + px - py + phase * 0.9) * 0.42;
+
+        _tmpForce.x += windX * cfg.turbulence * 0.95;
+        _tmpForce.y += windY * cfg.turbulence * 0.95;
+        _tmpForce.z += windZ * cfg.turbulence * 0.55;
+
+        // Gentle continuous swirl torque so they slowly turn and catch highlights
+        const swirlTx = Math.sin(nowSec * 0.62 + phase * 1.3) * 0.055 * cfg.turbulence;
+        const swirlTy = Math.cos(nowSec * 0.54 + phase * 0.85) * 0.065 * cfg.turbulence;
+        const swirlTz = Math.sin(nowSec * 0.48 - phase * 1.1) * 0.05 * cfg.turbulence;
+        h.body.applyTorqueImpulse(
+          {
+            x: swirlTx * mass * dt,
+            y: swirlTy * mass * dt,
+            z: swirlTz * mass * dt,
+          },
+          true,
+        );
+      }
+
+      // 3c. Cursor interaction: Click-Drag (direct 1:1 move) vs Hover (push & stir)
       let cursorProximity = 0;
-      if (cursor.activity > 0.01) {
+      const lv = h.body.linvel();
+      _tmpVel.set(lv.x, lv.y, lv.z);
+
+      if (cursor.isDragging && cursor.activity > 0.05) {
+        if (cursor.grabbedId === h.id) {
+          // Primary grabbed plushie tracks cursor 1:1 respecting grab offset
+          _tmpGrabTarget.addVectors(cursor.position, cursor.grabOffset);
+          const springK = 28.0;
+          const springD = 5.2;
+          _tmpForce.x += (_tmpGrabTarget.x - h.worldPos.x) * springK - _tmpVel.x * springD;
+          _tmpForce.y += (_tmpGrabTarget.y - h.worldPos.y) * springK - _tmpVel.y * springD;
+          _tmpForce.z += (_tmpGrabTarget.z - h.worldPos.z) * (springK * 0.5) - _tmpVel.z * springD;
+          cursorProximity = 0.85;
+        } else {
+          // Nearby plushies softly follow/swirl with the drag motion
+          _tmpCursorDelta.subVectors(h.worldPos, cursor.position);
+          const distSq =
+            _tmpCursorDelta.x * _tmpCursorDelta.x +
+            _tmpCursorDelta.y * _tmpCursorDelta.y +
+            _tmpCursorDelta.z * _tmpCursorDelta.z * 0.5;
+          if (distSq < dragClusterRadiusSq) {
+            const dist = Math.sqrt(distSq);
+            const falloff = Math.pow(1 - dist / dragClusterRadius, 1.5);
+            cursorProximity = falloff * 0.65;
+            const dragFollow = cfg.cursorPush * 0.24 * falloff;
+            _tmpForce.x += cursor.velocity.x * dragFollow;
+            _tmpForce.y += cursor.velocity.y * dragFollow;
+          }
+        }
+      } else if (cursor.activity > 0.01) {
+        // Hover push & stir
         _tmpCursorDelta.subVectors(h.worldPos, cursor.position);
-        // Weight Z slightly less so hovering near the front plane reaches the back layer too
         const distSq =
           _tmpCursorDelta.x * _tmpCursorDelta.x +
           _tmpCursorDelta.y * _tmpCursorDelta.y +
@@ -304,7 +461,7 @@ export function PlushieScene({
           const falloff = Math.pow(1 - dist / cursorPushRadius, 1.6);
           cursorProximity = falloff * cursor.activity;
 
-          const pushGain = cfg.cursorPush * falloff * cursor.activity * (1 + cursor.pokePulse * 1.35);
+          const pushGain = cfg.cursorPush * falloff * cursor.activity;
           if (dist > 1e-4) {
             _tmpForce.x += (_tmpCursorDelta.x / dist) * pushGain;
             _tmpForce.y += (_tmpCursorDelta.y / dist) * pushGain;
@@ -312,7 +469,7 @@ export function PlushieScene({
           }
 
           // Tangential stir impulse following cursor swipe velocity
-          const stirGain = cfg.cursorPush * 0.11 * falloff * cursor.activity;
+          const stirGain = cfg.cursorPush * 0.12 * falloff * cursor.activity;
           _tmpForce.x += cursor.velocity.x * stirGain;
           _tmpForce.y += cursor.velocity.y * stirGain;
 
@@ -326,9 +483,9 @@ export function PlushieScene({
           );
           h.body.applyTorqueImpulse(
             {
-              x: _tmpTorque.x * dt,
-              y: _tmpTorque.y * dt,
-              z: _tmpTorque.z * dt,
+              x: _tmpTorque.x * mass * dt,
+              y: _tmpTorque.y * mass * dt,
+              z: _tmpTorque.z * mass * dt,
             },
             true,
           );
@@ -336,7 +493,6 @@ export function PlushieScene({
       }
 
       // Apply mass-normalized continuous force scaled by dt
-      const mass = Math.max(0.15, h.body.mass());
       h.body.applyImpulse(
         {
           x: _tmpForce.x * mass * dt,
@@ -346,7 +502,7 @@ export function PlushieScene({
         true,
       );
 
-      // Soft containment safeguard so no plushie ever tunnels outside the 4.4 × 5.4 × 1.55 cavity
+      // Soft containment safeguard so no plushie ever tunnels outside the invisible cavity
       const limX = container.width * 0.5 - h.visualRadius * 0.72;
       const limY = container.height * 0.5 - h.visualRadius * 0.72;
       const limZ = container.depth * 0.5 - h.visualRadius * 0.65;
@@ -363,18 +519,17 @@ export function PlushieScene({
           },
           true,
         );
-        const curV = h.body.linvel();
         h.body.setLinvel(
           {
-            x: curV.x * 0.5,
-            y: curV.y * 0.5,
-            z: curV.z * 0.5,
+            x: _tmpVel.x * 0.5,
+            y: _tmpVel.y * 0.5,
+            z: _tmpVel.z * 0.5,
           },
           true,
         );
       }
 
-      // 3c. Elastic pop-in curve (0 -> ~1.16 -> 1.0)
+      // 3d. Elastic pop-in curve (0 -> ~1.16 -> 1.0)
       const age = Math.max(0, nowSec - h.spawnedAt);
       const popScale =
         age >= 0.95
@@ -385,9 +540,7 @@ export function PlushieScene({
               1.22,
             );
 
-      // 3d. Volume-preserving squash & stretch driven by acceleration + cursor pressure
-      const lv = h.body.linvel();
-      _tmpVel.set(lv.x, lv.y, lv.z);
+      // 3e. Volume-preserving squash & stretch driven by acceleration + cursor pressure
       _tmpAccel.subVectors(_tmpVel, h.prevVel);
       h.prevVel.copy(_tmpVel);
 
@@ -400,7 +553,6 @@ export function PlushieScene({
         0.34,
       );
 
-      // Damped harmonic spring for juicy jiggle
       const springK = 145;
       const springD = 13.5;
       const springAccel = (targetSquash - h.squashAmount) * springK - h.squashVelocity * springD;
@@ -414,13 +566,12 @@ export function PlushieScene({
       // Exact volume preservation: sx * sy * sz === 1.0
       const stretchFactor = 1 + h.squashAmount * 0.65;
       const invSqrtStretch = 1 / Math.sqrt(Math.max(0.55, stretchFactor));
-      // Squash along Y under impact/cursor, bulge in X & Z (or stretch along motion)
       const sy = popScale * invSqrtStretch;
       const sx = popScale * Math.sqrt(stretchFactor);
       const sz = popScale * Math.sqrt(stretchFactor);
       h.visualGroup.scale.set(sx, sy, sz);
 
-      // 3e. Update cursor indentation & jelly opacity uniforms in plushie local space
+      // 3f. Update cursor indentation & jelly opacity uniforms in plushie local space
       _tmpLocal.subVectors(cursor.position, h.worldPos).applyQuaternion(h.invQuat);
       uniforms.uLocalCursorPos.value.copy(_tmpLocal);
       uniforms.uCursorActive.value = cursor.activity * (1 + cursor.pokePulse * 0.45);
@@ -434,7 +585,7 @@ export function PlushieScene({
         0.98,
       );
 
-      // 3f. Find up to 6 closest touching neighbors for seam flattening (O(N^2), N <= 48)
+      // 3g. Find up to 6 closest touching neighbors for seam flattening (O(N^2), N <= 48)
       let foundCount = 0;
       for (let k = 0; k < MAX_SQUISH_NEIGHBORS; k++) {
         _neighborScratch[k].distSq = Infinity;
@@ -452,13 +603,11 @@ export function PlushieScene({
         const distSq = dx * dx + dy * dy + dz * dz;
 
         if (distSq < threshold * threshold && distSq > 1e-6) {
-          // Insert into small top-6 closest array
           if (foundCount < MAX_SQUISH_NEIGHBORS) {
             _neighborScratch[foundCount].distSq = distSq;
             _neighborScratch[foundCount].index = j;
             foundCount++;
           } else {
-            // Replace farthest slot if this neighbor is closer
             let maxSlot = 0;
             for (let k = 1; k < MAX_SQUISH_NEIGHBORS; k++) {
               if (_neighborScratch[k].distSq > _neighborScratch[maxSlot].distSq) {
@@ -483,7 +632,6 @@ export function PlushieScene({
           .applyQuaternion(h.invQuat)
           .normalize();
 
-        // Weighted mid-plane distance between touching plushie surfaces
         const ratio = h.visualRadius / (h.visualRadius + other.visualRadius);
         const planeDist = dist * ratio;
         uniforms.uLocalNeighbors.value[k].set(_tmpDir.x, _tmpDir.y, _tmpDir.z, planeDist);
@@ -532,10 +680,10 @@ export function PlushieScene({
         />
       </Environment>
 
-      {/* Soft gallery lighting + 512px PCF soft shadows (no per-frame ContactShadows) */}
-      <hemisphereLight args={['#ffffff', '#ebe7df', 0.88]} />
+      {/* Soft studio lighting + 512px soft plushie-to-plushie shadows in clear open space */}
+      <hemisphereLight args={['#ffffff', '#ebe7df', 0.92]} />
       <directionalLight
-        position={[4.2, 6.8, 6.8]}
+        position={[4.6, 7.2, 7.2]}
         intensity={1.45}
         color="#fffdf9"
         castShadow
@@ -543,45 +691,29 @@ export function PlushieScene({
         shadow-bias={-0.0005}
         shadow-normalBias={0.03}
         shadow-radius={4}
-        shadow-camera-left={-3.6}
-        shadow-camera-right={3.6}
-        shadow-camera-top={4.0}
-        shadow-camera-bottom={-4.0}
+        shadow-camera-left={-4.4}
+        shadow-camera-right={4.4}
+        shadow-camera-top={4.8}
+        shadow-camera-bottom={-4.8}
         shadow-camera-near={1}
-        shadow-camera-far={19}
+        shadow-camera-far={22}
       />
-      <directionalLight position={[-4.8, 2.4, -3.5]} intensity={0.42} color="#fff6ec" />
+      <directionalLight position={[-5.2, 2.4, -3.5]} intensity={0.46} color="#fff6ec" />
 
-      {/* Soft shadow-receiving gallery planes (back & floor) */}
+      {/* Invisible portrait hover, click-drag & tap interaction plane */}
       <mesh
-        position={[0, 0, -container.depth * 0.5 - 0.04]}
-        receiveShadow
-      >
-        <planeGeometry args={[12, 12]} />
-        <shadowMaterial transparent opacity={0.1} color="#3a332d" />
-      </mesh>
-      <mesh
-        position={[0, -container.height * 0.5 - 0.04, 0]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        receiveShadow
-      >
-        <planeGeometry args={[12, 8]} />
-        <shadowMaterial transparent opacity={0.09} color="#3a332d" />
-      </mesh>
-
-      {/* Invisible portrait hover & pointer interaction plane (4.4 × 5.4) */}
-      <mesh
-        position={[0, 0, container.depth * 0.35]}
+        position={[0, 0, container.depth * 0.28]}
         onPointerEnter={handlePointerEnter}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         onPointerDown={handlePointerDown}
+        onPointerUp={handlePointerUp}
       >
         <planeGeometry args={[container.width, container.height]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
 
-      {/* Rapier physics world (fixed 1/60 step prevents tunneling on variable frame rates) */}
+      {/* Zero-G Rapier physics world (fixed 1/60 step) */}
       <Physics gravity={[0, config.gravity, 0]} timeStep={1 / 60}>
         <ContainerWalls container={container} />
         {plushies.map((instance) => (

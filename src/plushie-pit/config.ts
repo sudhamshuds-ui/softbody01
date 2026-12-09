@@ -1,9 +1,9 @@
 import type { ContainerDimensions, PhysicsSquishConfig } from './types';
 
 export const DEFAULT_CONTAINER: ContainerDimensions = {
-  width: 4.4,
-  height: 5.4,
-  depth: 1.55,
+  width: 5.4,
+  height: 6.4,
+  depth: 1.95,
 };
 
 export const DEFAULT_MAX_PLUSHIES = 48;
@@ -11,11 +11,12 @@ export const DEFAULT_MAX_PLUSHIES = 48;
 export const DEFAULT_BACKGROUND = '#f6f5f2';
 
 export const DEFAULT_PHYSICS_SQUISH_CONFIG: PhysicsSquishConfig = {
-  gravity: -1.65,
-  linearDamping: 3.1,
-  angularDamping: 3.6,
-  cozyPull: 3.4,
-  cursorPush: 11.5,
+  gravity: 0,
+  turbulence: 1.35,
+  linearDamping: 2.35,
+  angularDamping: 2.4,
+  cozyPull: 2.8,
+  cursorPush: 11.0,
   cursorIndent: 0.34,
   neighborSquish: 0.82,
   squashStretch: 0.22,
@@ -34,11 +35,11 @@ export interface TunerField {
 
 export const TUNER_FIELDS: TunerField[] = [
   {
-    key: 'gravity',
-    label: 'Gravity',
+    key: 'turbulence',
+    label: 'Float & Drift',
     group: 'physics',
-    min: -5.0,
-    max: 0.5,
+    min: 0,
+    max: 3.5,
     step: 0.05,
     format: (v) => v.toFixed(2),
   },
@@ -47,7 +48,7 @@ export const TUNER_FIELDS: TunerField[] = [
     label: 'Balloon Damping',
     group: 'physics',
     min: 0.6,
-    max: 6.5,
+    max: 6.0,
     step: 0.1,
     format: (v) => v.toFixed(1),
   },
@@ -56,13 +57,13 @@ export const TUNER_FIELDS: TunerField[] = [
     label: 'Cozy Packing Pull',
     group: 'physics',
     min: 0,
-    max: 8.0,
+    max: 7.0,
     step: 0.1,
     format: (v) => v.toFixed(1),
   },
   {
     key: 'cursorPush',
-    label: 'Cursor Push',
+    label: 'Cursor Force',
     group: 'physics',
     min: 2.0,
     max: 24.0,

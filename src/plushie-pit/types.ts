@@ -89,8 +89,10 @@ export interface PlushieInstance {
  * Tunable Physics & Squish parameters exposed in the collapsible tuner.
  */
 export interface PhysicsSquishConfig {
-  /** Gentle downward gravity (negative = down, small magnitude = floaty). */
+  /** Ambient gravity (0 = zero-G floating). */
   gravity: number;
+  /** Continuous zero-G wind / turbulence drift & gentle rotation. */
+  turbulence: number;
   /** Floaty balloon linear damping. */
   linearDamping: number;
   /** Floaty balloon angular damping. */
@@ -105,12 +107,12 @@ export interface PhysicsSquishConfig {
   neighborSquish: number;
   /** Volume-preserving squash & stretch intensity. */
   squashStretch: number;
-  /** Glossy jelly opacity (0.72–1.0). */
+  /** Glossy jelly opacity (0.70–1.0). */
   jellyOpacity: number;
 }
 
 /**
- * Shared mutable cursor state updated at 60fps without React re-renders.
+ * Shared mutable cursor & drag state updated at 60fps without React re-renders.
  */
 export interface CursorTracker {
   active: boolean;
@@ -118,12 +120,20 @@ export interface CursorTracker {
   position: THREE.Vector3;
   /** Target raw pointer position on the container plane. */
   target: THREE.Vector3;
-  /** World-space pointer velocity for stirring impulses. */
+  /** World-space pointer velocity for stirring & drag velocity handoff. */
   velocity: THREE.Vector3;
   /** Smooth 0..1 activity factor for shader fade-in/out. */
   activity: number;
-  /** Brief click/tap poke pulse (0..1 decaying). */
+  /** Brief tap ripple pulse (0..1 decaying). */
   pokePulse: number;
+  /** Pointer-down tracking for click-drag vs tap disambiguation. */
+  isPointerDown: boolean;
+  isDragging: boolean;
+  downPos: THREE.Vector3;
+  downTime: number;
+  /** Primary grabbed plushie ID during click-drag (respects grab offset). */
+  grabbedId: number | null;
+  grabOffset: THREE.Vector3;
 }
 
 /**

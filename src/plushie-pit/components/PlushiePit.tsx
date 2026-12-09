@@ -43,7 +43,6 @@ export function PlushiePit({
   const [config, setConfig] = useState<PhysicsSquishConfig>(defaultConfig);
   const [plushies, setPlushies] = useState<PlushieInstance[]>([]);
   const [autoFilling, setAutoFilling] = useState(false);
-  const [boopSignal, setBoopSignal] = useState(0);
 
   const nextIdRef = useRef(1);
   const lastDefinitionIdRef = useRef<string | undefined>(undefined);
@@ -65,20 +64,20 @@ export function PlushiePit({
         lastDefinitionIdRef.current = def.id;
 
         const spawnZ =
-          z ?? (Math.random() - 0.5) * Math.max(0.2, container.depth * 0.45);
+          z ?? (Math.random() - 0.5) * Math.max(0.25, container.depth * 0.45);
         const instance: PlushieInstance = {
           id: nextIdRef.current++,
           definitionId: def.id,
           spawnPosition: [x, y, spawnZ],
           spawnRotation: [
-            (Math.random() - 0.5) * 0.8,
             (Math.random() - 0.5) * 0.9,
-            (Math.random() - 0.5) * 0.7,
+            (Math.random() - 0.5) * 0.9,
+            (Math.random() - 0.5) * 0.8,
           ],
           spawnVelocity: [
-            (Math.random() - 0.5) * 0.65,
-            (Math.random() - 0.5) * 0.45 + 0.2,
-            (Math.random() - 0.5) * 0.35,
+            (Math.random() - 0.5) * 0.75,
+            (Math.random() - 0.5) * 0.75,
+            (Math.random() - 0.5) * 0.4,
           ],
           scaleJitter: 0.92 + Math.random() * 0.16,
           spawnedAt: performance.now() * 0.001,
@@ -89,13 +88,13 @@ export function PlushiePit({
     [container.depth, maxCount, registry],
   );
 
-  // Smooth Auto-Fill streamer across the portrait cavity
+  // Smooth Auto-Fill streamer across the expanded portrait cavity
   useEffect(() => {
     if (!activeAutoFill) return;
 
     const timer = window.setInterval(() => {
-      const spreadX = (Math.random() - 0.5) * (container.width - 1.1);
-      const spreadY = (Math.random() - 0.5) * (container.height - 1.15);
+      const spreadX = (Math.random() - 0.5) * (container.width - 1.25);
+      const spreadY = (Math.random() - 0.5) * (container.height - 1.3);
       spawnAt(spreadX, spreadY);
     }, 68);
 
@@ -109,10 +108,6 @@ export function PlushiePit({
     }
     setAutoFilling((prev) => !prev);
   }, [isFull]);
-
-  const handleBoop = useCallback(() => {
-    setBoopSignal((n) => n + 1);
-  }, []);
 
   const handleClear = useCallback(() => {
     setAutoFilling(false);
@@ -139,7 +134,7 @@ export function PlushiePit({
         <Canvas
           dpr={[1, 1.5]}
           shadows
-          camera={{ position: [0, -0.06, 11.2], fov: 34, near: 0.1, far: 45 }}
+          camera={{ position: [0, -0.32, 12.6], fov: 34, near: 0.1, far: 50 }}
           gl={{
             antialias: true,
             powerPreference: 'high-performance',
@@ -155,7 +150,6 @@ export function PlushiePit({
               maxCount={maxCount}
               config={config}
               backgroundColor={backgroundColor}
-              boopSignal={boopSignal}
               onSpawnAt={spawnAt}
             />
           </Suspense>
@@ -176,7 +170,7 @@ export function PlushiePit({
         className={`plushie-status-whisper ${isFull ? 'is-visible' : ''}`}
         aria-hidden={!isFull}
       >
-        Stir &amp; squish
+        Drag to move · Tap to spread
       </div>
 
       {showControls && (
@@ -186,7 +180,6 @@ export function PlushiePit({
           autoFilling={activeAutoFill}
           config={config}
           onToggleAutoFill={handleToggleAutoFill}
-          onBoop={handleBoop}
           onClear={handleClear}
           onChangeConfig={handleChangeConfig}
           onResetConfig={handleResetConfig}

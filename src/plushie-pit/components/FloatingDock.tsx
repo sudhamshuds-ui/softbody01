@@ -8,7 +8,6 @@ interface FloatingDockProps {
   autoFilling: boolean;
   config: PhysicsSquishConfig;
   onToggleAutoFill: () => void;
-  onBoop: () => void;
   onClear: () => void;
   onChangeConfig: <K extends keyof PhysicsSquishConfig>(
     key: K,
@@ -23,7 +22,6 @@ export function FloatingDock({
   autoFilling,
   config,
   onToggleAutoFill,
-  onBoop,
   onClear,
   onChangeConfig,
   onResetConfig,
@@ -39,93 +37,97 @@ export function FloatingDock({
 
   return (
     <div className="plushie-dock-anchor">
-      {/* Collapsible Physics & Squish Tuner */}
-      {tunerOpen && (
-        <section
-          id="plushie-tuner-panel"
-          className="plushie-tuner"
-          aria-label="Physics and Squish Tuner"
-        >
-          <header className="plushie-tuner-header">
-            <span className="plushie-tuner-title">Physics &amp; Squish Tuner</span>
-            <div className="plushie-tuner-header-actions">
-              <button
-                id="btn-reset-tuner"
-                type="button"
-                className="plushie-tuner-reset"
-                onClick={onResetConfig}
-              >
-                Reset
-              </button>
-              <button
-                id="btn-close-tuner"
-                type="button"
-                className="plushie-tuner-close"
-                aria-label="Close tuner"
-                onClick={() => setTunerOpen(false)}
-              >
-                ×
-              </button>
-            </div>
-          </header>
-
-          <div className="plushie-tuner-columns">
-            <div className="plushie-tuner-group">
-              <div className="plushie-tuner-group-label">Physics</div>
-              {physicsFields.map((field) => {
-                const value = config[field.key];
-                return (
-                  <label key={field.key} className="plushie-slider-row">
-                    <span className="plushie-slider-meta">
-                      <span className="plushie-slider-name">{field.label}</span>
-                      <span className="plushie-slider-val">{field.format(value)}</span>
-                    </span>
-                    <input
-                      id={`slider-${field.key}`}
-                      type="range"
-                      min={field.min}
-                      max={field.max}
-                      step={field.step}
-                      value={value}
-                      onChange={(e) =>
-                        onChangeConfig(field.key, parseFloat(e.target.value))
-                      }
-                      className="plushie-slider"
-                    />
-                  </label>
-                );
-              })}
-            </div>
-
-            <div className="plushie-tuner-group">
-              <div className="plushie-tuner-group-label">Squish &amp; Jelly</div>
-              {squishFields.map((field) => {
-                const value = config[field.key];
-                return (
-                  <label key={field.key} className="plushie-slider-row">
-                    <span className="plushie-slider-meta">
-                      <span className="plushie-slider-name">{field.label}</span>
-                      <span className="plushie-slider-val">{field.format(value)}</span>
-                    </span>
-                    <input
-                      id={`slider-${field.key}`}
-                      type="range"
-                      min={field.min}
-                      max={field.max}
-                      step={field.step}
-                      value={value}
-                      onChange={(e) =>
-                        onChangeConfig(field.key, parseFloat(e.target.value))
-                      }
-                      className="plushie-slider"
-                    />
-                  </label>
-                );
-              })}
-            </div>
+      {/* Collapsible, origin-aware & interruptible Physics & Squish Tuner */}
+      <section
+        id="plushie-tuner-panel"
+        className="plushie-tuner"
+        data-open={tunerOpen ? 'true' : 'false'}
+        aria-hidden={!tunerOpen}
+        aria-label="Physics and Squish Tuner"
+      >
+        <header className="plushie-tuner-header">
+          <span className="plushie-tuner-title">Physics &amp; Squish Tuner</span>
+          <div className="plushie-tuner-header-actions">
+            <button
+              id="btn-reset-tuner"
+              type="button"
+              className="plushie-tuner-reset"
+              tabIndex={tunerOpen ? 0 : -1}
+              onClick={onResetConfig}
+            >
+              Reset
+            </button>
+            <button
+              id="btn-close-tuner"
+              type="button"
+              className="plushie-tuner-close"
+              aria-label="Close tuner"
+              tabIndex={tunerOpen ? 0 : -1}
+              onClick={() => setTunerOpen(false)}
+            >
+              ×
+            </button>
           </div>
-        </section>
-      )}
+        </header>
+
+        <div className="plushie-tuner-columns">
+          <div className="plushie-tuner-group">
+            <div className="plushie-tuner-group-label">Physics</div>
+            {physicsFields.map((field) => {
+              const value = config[field.key];
+              return (
+                <label key={field.key} className="plushie-slider-row">
+                  <span className="plushie-slider-meta">
+                    <span className="plushie-slider-name">{field.label}</span>
+                    <span className="plushie-slider-val">{field.format(value)}</span>
+                  </span>
+                  <input
+                    id={`slider-${field.key}`}
+                    type="range"
+                    min={field.min}
+                    max={field.max}
+                    step={field.step}
+                    value={value}
+                    tabIndex={tunerOpen ? 0 : -1}
+                    onChange={(e) =>
+                      onChangeConfig(field.key, parseFloat(e.target.value))
+                    }
+                    className="plushie-slider"
+                  />
+                </label>
+              );
+            })}
+          </div>
+
+          <div className="plushie-tuner-group">
+            <div className="plushie-tuner-group-label">Squish &amp; Jelly</div>
+            {squishFields.map((field) => {
+              const value = config[field.key];
+              return (
+                <label key={field.key} className="plushie-slider-row">
+                  <span className="plushie-slider-meta">
+                    <span className="plushie-slider-name">{field.label}</span>
+                    <span className="plushie-slider-val">{field.format(value)}</span>
+                  </span>
+                  <input
+                    id={`slider-${field.key}`}
+                    type="range"
+                    min={field.min}
+                    max={field.max}
+                    step={field.step}
+                    value={value}
+                    tabIndex={tunerOpen ? 0 : -1}
+                    onChange={(e) =>
+                      onChangeConfig(field.key, parseFloat(e.target.value))
+                    }
+                    className="plushie-slider"
+                  />
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      </section>
 
       {/* Main Floating Dock */}
       <nav id="plushie-floating-dock" className="plushie-dock" aria-label="Plushie sandbox controls">
@@ -144,7 +146,7 @@ export function FloatingDock({
           <span className="plushie-counter-bar" aria-hidden="true">
             <span
               className="plushie-counter-bar-fill"
-              style={{ width: `${fillPercent}%` }}
+              style={{ transform: `scaleX(${fillPercent / 100})` }}
             />
           </span>
         </div>
@@ -160,17 +162,6 @@ export function FloatingDock({
           onClick={onToggleAutoFill}
         >
           {autoFilling ? 'Pause' : 'Auto-Fill'}
-        </button>
-
-        {/* Boop */}
-        <button
-          id="btn-boop"
-          type="button"
-          className="plushie-dock-btn"
-          disabled={isEmpty}
-          onClick={onBoop}
-        >
-          Boop
         </button>
 
         {/* Clear */}

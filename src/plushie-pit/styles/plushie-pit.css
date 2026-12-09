@@ -1,4 +1,7 @@
 .plushie-pit-root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
   position: relative;
   width: 100%;
   height: 100%;
@@ -6,6 +9,7 @@
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
+  touch-action: none;
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   color: #1c1917;
 }
@@ -32,8 +36,8 @@
   justify-content: center;
   pointer-events: none;
   opacity: 0;
-  transform: scale(0.98);
-  transition: opacity 320ms ease, transform 320ms ease;
+  transform: scale(0.96);
+  transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out);
 }
 
 .plushie-empty-cue.is-visible {
@@ -42,9 +46,9 @@
 }
 
 .plushie-empty-frame {
-  width: min(300px, 56vw);
-  aspect-ratio: 4.4 / 5.4;
-  border-radius: 28px;
+  width: min(332px, 60vw);
+  aspect-ratio: 5.4 / 6.4;
+  border-radius: 30px;
   border: 1.5px dashed rgba(28, 25, 23, 0.14);
   background: radial-gradient(
     circle at 50% 45%,
@@ -58,9 +62,9 @@
   position: absolute;
   margin: 0;
   transform: translateY(-20px);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: rgba(28, 25, 23, 0.44);
 }
@@ -70,15 +74,15 @@
   position: absolute;
   top: 22px;
   left: 50%;
-  transform: translateX(-50%) translateY(-6px);
+  transform: translateX(-50%) translateY(-4px);
   pointer-events: none;
   font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(28, 25, 23, 0.42);
+  color: rgba(28, 25, 23, 0.44);
   opacity: 0;
-  transition: opacity 360ms ease, transform 360ms ease;
+  transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out);
 }
 
 .plushie-status-whisper.is-visible {
@@ -100,21 +104,21 @@
   max-width: calc(100vw - 24px);
 }
 
-/* Main Floating Dock */
+/* Main Floating Dock (Apple translucent material with bright top specular edge) */
 .plushie-dock {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 6px 8px 6px 12px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.84);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
   border: 1px solid rgba(28, 25, 23, 0.08);
   box-shadow:
     0 12px 32px rgba(28, 25, 23, 0.07),
     0 2px 6px rgba(28, 25, 23, 0.04),
-    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 .plushie-dock-divider {
@@ -143,7 +147,7 @@
   border-radius: 999px;
   background: rgba(28, 25, 23, 0.06);
   color: #57534e;
-  transition: background-color 220ms ease, color 220ms ease;
+  transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out);
 }
 
 .plushie-counter.is-full .plushie-counter-badge {
@@ -177,13 +181,15 @@
 
 .plushie-counter-bar-fill {
   display: block;
+  width: 100%;
   height: 100%;
   border-radius: 999px;
   background: #1c1917;
-  transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: left center;
+  transition: transform 180ms var(--ease-out);
 }
 
-/* Dock Buttons */
+/* Dock Buttons (instant press feedback + touch-safe hover) */
 .plushie-dock-btn {
   appearance: none;
   border: 1px solid transparent;
@@ -201,18 +207,33 @@
   gap: 6px;
   white-space: nowrap;
   transition:
-    background-color 160ms ease,
-    color 160ms ease,
-    transform 120ms ease,
-    border-color 160ms ease;
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    transform 120ms var(--ease-out);
 }
 
-.plushie-dock-btn:hover:not(:disabled) {
-  background: rgba(28, 25, 23, 0.06);
+@media (hover: hover) and (pointer: fine) {
+  .plushie-dock-btn:hover:not(:disabled) {
+    background: rgba(28, 25, 23, 0.06);
+  }
+
+  .plushie-dock-btn.is-active:hover:not(:disabled) {
+    background: #292524;
+  }
+
+  .plushie-tuner-reset:hover {
+    background: rgba(28, 25, 23, 0.08);
+    color: #1c1917;
+  }
+
+  .plushie-tuner-close:hover {
+    background: rgba(28, 25, 23, 0.06);
+    color: #1c1917;
+  }
 }
 
 .plushie-dock-btn:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 
 .plushie-dock-btn:focus-visible {
@@ -230,10 +251,6 @@
   color: #f6f5f2;
 }
 
-.plushie-dock-btn.is-active:hover:not(:disabled) {
-  background: #292524;
-}
-
 .plushie-dock-btn-subtle {
   color: #57534e;
 }
@@ -242,31 +259,39 @@
   flex-shrink: 0;
 }
 
-/* Collapsible Physics & Squish Tuner */
+/* Collapsible Physics & Squish Tuner (origin-aware, interruptible transition, never scale(0)) */
 .plushie-tuner {
   width: min(468px, calc(100vw - 24px));
   padding: 14px 16px 16px;
   border-radius: 20px;
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
   border: 1px solid rgba(28, 25, 23, 0.08);
   box-shadow:
     0 18px 42px rgba(28, 25, 23, 0.1),
     0 2px 8px rgba(28, 25, 23, 0.04),
     inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  animation: plushie-tuner-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: bottom right;
+  opacity: 0;
+  transform: translateY(6px) scale(0.95);
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity 160ms var(--ease-out),
+    transform 180ms var(--ease-out),
+    visibility 0ms linear 180ms;
 }
 
-@keyframes plushie-tuner-enter {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+.plushie-tuner[data-open='true'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  visibility: visible;
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 220ms var(--ease-out),
+    visibility 0ms linear 0ms;
 }
 
 .plushie-tuner-header {
@@ -281,7 +306,7 @@
 .plushie-tuner-title {
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   color: #1c1917;
 }
 
@@ -302,12 +327,14 @@
   padding: 4px 9px;
   border-radius: 999px;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition:
+    background-color 140ms var(--ease-out),
+    color 140ms var(--ease-out),
+    transform 120ms var(--ease-out);
 }
 
-.plushie-tuner-reset:hover {
-  background: rgba(28, 25, 23, 0.08);
-  color: #1c1917;
+.plushie-tuner-reset:active {
+  transform: scale(0.97);
 }
 
 .plushie-tuner-close {
@@ -324,12 +351,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition:
+    background-color 140ms var(--ease-out),
+    color 140ms var(--ease-out),
+    transform 120ms var(--ease-out);
 }
 
-.plushie-tuner-close:hover {
-  background: rgba(28, 25, 23, 0.06);
-  color: #1c1917;
+.plushie-tuner-close:active {
+  transform: scale(0.95);
 }
 
 .plushie-tuner-columns {
@@ -400,11 +429,11 @@
   background: #1c1917;
   border: 2px solid #ffffff;
   box-shadow: 0 1px 4px rgba(28, 25, 23, 0.25);
-  transition: transform 120ms ease;
+  transition: transform 120ms var(--ease-out);
 }
 
-.plushie-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.14);
+.plushie-slider::-webkit-slider-thumb:active {
+  transform: scale(1.16);
 }
 
 .plushie-slider::-moz-range-thumb {
@@ -414,6 +443,27 @@
   background: #1c1917;
   border: 2px solid #ffffff;
   box-shadow: 0 1px 4px rgba(28, 25, 23, 0.25);
+}
+
+/* Reduced motion & reduced transparency accessibility (Apple Design) */
+@media (prefers-reduced-motion: reduce) {
+  .plushie-empty-cue,
+  .plushie-status-whisper,
+  .plushie-tuner,
+  .plushie-dock-btn,
+  .plushie-counter-bar-fill {
+    transition-duration: 120ms;
+    transform: none !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .plushie-dock,
+  .plushie-tuner {
+    background: #ffffff;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 @media (max-width: 560px) {
