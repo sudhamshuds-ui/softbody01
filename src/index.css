@@ -1,0 +1,55 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #f6f5f2;
+  color: #1c1917;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.gallery-stage {
+  position: relative;
+  width: 100vw;
+  height: 100dvh;
+  background-color: #f6f5f2;
+}
+
+.gallery-header {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+  z-index: 15;
+  pointer-events: none;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.gallery-title {
+  margin: 0;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: rgba(28, 25, 23, 0.78);
+}
+
+.gallery-phase {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(28, 25, 23, 0.38);
+}

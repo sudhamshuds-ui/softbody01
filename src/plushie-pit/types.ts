@@ -1,0 +1,150 @@
+import type * as THREE from 'three';
+
+/**
+ * Container dimensions in world units (width × height × depth).
+ */
+export interface ContainerDimensions {
+  width: number;
+  height: number;
+  depth: number;
+}
+
+/**
+ * Procedural cube-sphere superellipsoid parameters.
+ * `exponent` controls squareness: 2.0 = sphere, 2.8–3.8 = pillowy squircle.
+ */
+export interface SuperellipsoidShape {
+  type: 'superellipsoid';
+  /** Cube-sphere segments per face (12–14 recommended for uniform density & perf). */
+  segments: number;
+  /** Superellipsoid Lp norm exponent (2.0 = sphere, ~3.0–3.6 = plump cushion). */
+  exponent: number;
+  /** Relative half-extents multiplier on each axis before baseRadius scaling. */
+  aspect: [number, number, number];
+}
+
+/**
+ * Phase 3 Blender .glb model descriptor.
+ * Ready for drop-in useGLTF loading without changing physics, spawning, or squish systems.
+ */
+export interface GlbModelSource {
+  type: 'glb';
+  url: string;
+  /** Optional named mesh node inside the GLB scene graph. */
+  nodeName?: string;
+  /** Optional uniform scale multiplier to normalize to unit radius. */
+  scale?: number;
+  /** Optional initial Euler rotation [x, y, z] in radians. */
+  rotationOffset?: [number, number, number];
+}
+
+export type PlushieGeometrySource = SuperellipsoidShape | GlbModelSource;
+
+/**
+ * Material preset for lightweight glossy translucent jelly (no transmission FBO).
+ */
+export interface PlushieMaterialPreset {
+  color: string;
+  subsurfaceColor: string;
+  opacity?: number;
+  roughness?: number;
+  clearcoat?: number;
+  clearcoatRoughness?: number;
+  sheenColor?: string;
+  fresnelStrength?: number;
+  /** Optional cute vertical pill eyes matching the character plushie aesthetic. */
+  eyeColor?: string;
+}
+
+/**
+ * Modular plushie definition stored in the registry.
+ */
+export interface PlushieDefinition {
+  id: string;
+  label: string;
+  /** Relative spawn probability weight. */
+  weight: number;
+  /** Nominal visual radius in world units (used for collider & neighbor squish). */
+  baseRadius: number;
+  /** Collider radius ratio relative to visual radius (<1 lets seams press together). */
+  colliderRatio: number;
+  source: PlushieGeometrySource;
+  material: PlushieMaterialPreset;
+}
+
+/**
+ * Live spawned plushie instance in the pit.
+ */
+export interface PlushieInstance {
+  id: number;
+  definitionId: string;
+  spawnPosition: [number, number, number];
+  spawnRotation: [number, number, number];
+  spawnVelocity: [number, number, number];
+  scaleJitter: number;
+  spawnedAt: number;
+}
+
+/**
+ * Tunable Physics & Squish parameters exposed in the collapsible tuner.
+ */
+export interface PhysicsSquishConfig {
+  /** Gentle downward gravity (negative = down, small magnitude = floaty). */
+  gravity: number;
+  /** Floaty balloon linear damping. */
+  linearDamping: number;
+  /** Floaty balloon angular damping. */
+  angularDamping: number;
+  /** Cozy inward packing pull strength toward portrait center. */
+  cozyPull: number;
+  /** Cursor push & stir force strength. */
+  cursorPush: number;
+  /** Vertex shader cursor indentation depth. */
+  cursorIndent: number;
+  /** Vertex shader neighbor seam flattening strength. */
+  neighborSquish: number;
+  /** Volume-preserving squash & stretch intensity. */
+  squashStretch: number;
+  /** Glossy jelly opacity (0.72–1.0). */
+  jellyOpacity: number;
+}
+
+/**
+ * Shared mutable cursor state updated at 60fps without React re-renders.
+ */
+export interface CursorTracker {
+  active: boolean;
+  /** Smoothly interpolated world-space cursor position inside the pit. */
+  position: THREE.Vector3;
+  /** Target raw pointer position on the container plane. */
+  target: THREE.Vector3;
+  /** World-space pointer velocity for stirring impulses. */
+  velocity: THREE.Vector3;
+  /** Smooth 0..1 activity factor for shader fade-in/out. */
+  activity: number;
+  /** Brief click/tap poke pulse (0..1 decaying). */
+  pokePulse: number;
+}
+
+/**
+ * Props for the self-contained <PlushiePit /> component so it can drop
+ * cleanly into a standalone sandbox or an infinite-canvas portfolio later.
+ */
+export interface PlushiePitProps {
+  /** Maximum number of plushies before hover-spawning stops automatically. */
+  maxCount?: number;
+  /** Invisible portrait 3D container dimensions (default 4.4 × 5.4 × 1.55). */
+  container?: ContainerDimensions;
+  /** Custom registry override (e.g. for Phase 3 .glb plushies). */
+  registry?: PlushieDefinition[];
+  /** Optional initial Physics & Squish config overrides. */
+  initialConfig?: Partial<PhysicsSquishConfig>;
+  /** Whether to render the floating dock & collapsible tuner UI. */
+  showControls?: boolean;
+  /** Optional stage background color (default #f6f5f2). */
+  backgroundColor?: string;
+  /** Optional callback fired whenever plushie count changes. */
+  onCountChange?: (count: number, maxCount: number) => void;
+  className?: string;
+  style?: React.CSSProperties;
+}
