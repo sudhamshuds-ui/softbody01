@@ -192,6 +192,9 @@ export function PlushieScene({
       c.isPointerDown = false;
       c.isDragging = false;
       c.grabbedId = null;
+      if (ev.pointerType === 'touch') {
+        c.active = false;
+      }
     };
     window.addEventListener('pointerup', handleWindowPointerUp);
     window.addEventListener('pointercancel', handleWindowPointerUp);
@@ -239,8 +242,30 @@ export function PlushieScene({
       // Multi-touch protection: ignore secondary touches while a drag/press is active
       if (c.activePointerId !== null && e.pointerId !== c.activePointerId) return;
 
+      const isTouch = e.pointerType === 'touch';
       c.active = true;
       c.target.set(e.point.x, e.point.y, container.depth * 0.18);
+
+      // On touch while NOT full: dragging paints a smooth stream of plushies along the finger
+      if (isTouch && c.isPointerDown && !isFullRef.current) {
+        const now = performance.now();
+        const dtMs = now - lastSpawnTimeRef.current;
+        const distMoved = Math.hypot(
+          e.point.x - lastSpawnPosRef.current.x,
+          e.point.y - lastSpawnPosRef.current.y,
+        );
+
+        if ((dtMs >= 85 && distMoved >= 0.22) || dtMs >= 210) {
+          const [sx, sy] = clampToContainer(
+            e.point.x + (Math.random() - 0.5) * 0.2,
+            e.point.y + (Math.random() - 0.5) * 0.2,
+          );
+          lastSpawnTimeRef.current = now;
+          lastSpawnPosRef.current.set(e.point.x, e.point.y);
+          onSpawnAt(sx, sy);
+        }
+        return;
+      }
 
       // Disambiguate click-drag from tap after small hysteresis threshold
       if (c.isPointerDown && !c.isDragging) {
@@ -253,8 +278,8 @@ export function PlushieScene({
         }
       }
 
-      // Pause hover-spawning while actively dragging plushies around
-      if (c.isDragging || isFullRef.current) return;
+      // Pause hover-spawning while actively dragging plushies around or when full
+      if (isTouch || c.isDragging || isFullRef.current) return;
 
       const now = performance.now();
       const dtMs = now - lastSpawnTimeRef.current;
@@ -289,6 +314,7 @@ export function PlushieScene({
       // Ignore secondary touch points while primary pointer is active
       if (c.isPointerDown && c.activePointerId !== e.pointerId) return;
 
+      const isTouch = e.pointerType === 'touch';
       const px = e.point.x;
       const py = e.point.y;
       const pz = container.depth * 0.18;
@@ -303,9 +329,19 @@ export function PlushieScene({
       c.downTime = performance.now();
       c.grabbedId = null;
 
+      // On touch when NOT full: respond instantly on finger-down by spawning a plushie
+      if (isTouch && !isFullRef.current) {
+        const [sx, sy] = clampToContainer(px, py);
+        lastSpawnTimeRef.current = performance.now();
+        lastSpawnPosRef.current.set(px, py);
+        onSpawnAt(sx, sy);
+        onTapRipple?.(e.nativeEvent.clientX, e.nativeEvent.clientY);
+        return;
+      }
+
       // Find nearest plushie within grab radius and preserve its grab offset (1:1 tracking)
       let bestId: number | null = null;
-      let bestDistSq = 1.35 * 1.35;
+      let bestDistSq = 1.45 * 1.45;
       handlesRef.current.forEach((h) => {
         const dx = h.worldPos.x - px;
         const dy = h.worldPos.y - py;
@@ -318,7 +354,7 @@ export function PlushieScene({
       });
       c.grabbedId = bestId;
     },
-    [container.depth],
+    [clampToContainer, container.depth, onSpawnAt, onTapRipple],
   );
 
   const handlePointerUp = useCallback(
@@ -326,6 +362,7 @@ export function PlushieScene({
       const c = cursorRef.current;
       if (c.activePointerId !== null && e.pointerId !== c.activePointerId) return;
 
+      const isTouch = e.pointerType === 'touch';
       const wasDown = c.isPointerDown;
       const wasDragging = c.isDragging;
       const elapsed = performance.now() - c.downTime;
@@ -335,13 +372,21 @@ export function PlushieScene({
       c.isDragging = false;
       c.grabbedId = null;
 
-      // Clean tap (short press without dragging): emit soft radial spread wave + same-frame visual ripple
-      if (wasDown && !wasDragging && elapsed < 360) {
+      // Release touch cursor activity when finger lifts so shader dimple fades cleanly
+      if (isTouch) {
+        c.active = false;
+      }
+
+      // Clean tap: spread bubbles outward (on touch when full, or on mouse anytime)
+      const shouldSpread =
+        wasDown && !wasDragging && elapsed < 360 && (!isTouch || isFullRef.current);
+
+      if (shouldSpread) {
         c.pokePulse = 1.0;
         triggerTapSpread(e.point.x, e.point.y, container.depth * 0.12);
         onTapRipple?.(e.nativeEvent.clientX, e.nativeEvent.clientY);
 
-        if (!isFullRef.current && handlesRef.current.size < 3) {
+        if (!isTouch && !isFullRef.current && handlesRef.current.size < 3) {
           const [sx, sy] = clampToContainer(e.point.x, e.point.y);
           lastSpawnTimeRef.current = performance.now();
           lastSpawnPosRef.current.set(sx, sy);

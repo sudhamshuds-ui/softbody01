@@ -108,10 +108,24 @@
   color: rgba(28, 25, 23, 0.44);
 }
 
+.plushie-cue-touch {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .plushie-cue-hover {
+    display: none;
+  }
+
+  .plushie-cue-touch {
+    display: inline;
+  }
+}
+
 /* Whisper hint when pit is full (asymmetric: 220ms enter, 150ms exit) */
 .plushie-status-whisper {
   position: absolute;
-  top: 22px;
+  top: calc(22px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%) translateY(-4px);
   pointer-events: none;
@@ -119,6 +133,7 @@
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  white-space: nowrap;
   color: rgba(28, 25, 23, 0.44);
   opacity: 0;
   transition:
@@ -138,7 +153,7 @@
 .plushie-dock-anchor {
   position: absolute;
   left: 50%;
-  bottom: 24px;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   z-index: 20;
   display: flex;
@@ -273,6 +288,8 @@
   padding: 9px 13px;
   border-radius: 999px;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -660,7 +677,7 @@
 
 @media (max-width: 560px) {
   .plushie-dock-anchor {
-    bottom: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   }
 
   .plushie-dock {
@@ -677,5 +694,6 @@
     grid-template-columns: 1fr;
     max-height: 48vh;
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
 }

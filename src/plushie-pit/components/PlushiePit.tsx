@@ -199,7 +199,10 @@ export function PlushiePit({
         aria-hidden={!isEmpty}
       >
         <div className="plushie-empty-frame" />
-        <p className="plushie-empty-text">Hover to fill</p>
+        <p className="plushie-empty-text">
+          <span className="plushie-cue-hover">Hover to fill</span>
+          <span className="plushie-cue-touch">Tap or drag to fill</span>
+        </p>
       </div>
 
       {/* Subtle status whisper once full */}
