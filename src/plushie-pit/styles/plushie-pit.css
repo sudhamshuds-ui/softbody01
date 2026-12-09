@@ -1,7 +1,8 @@
-.plushie-pit-root {
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+:root {
+  --plushie-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
 
+.plushie-pit-root {
   position: relative;
   width: 100%;
   height: 100%;
@@ -26,7 +27,40 @@
   cursor: grabbing;
 }
 
-/* Subtle empty-state gallery cue */
+/* Same-frame tap ripple feedback (Apple Design causality) */
+.plushie-ripple-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 8;
+}
+
+.plushie-tap-ripple {
+  position: absolute;
+  width: 96px;
+  height: 96px;
+  margin-left: -48px;
+  margin-top: -48px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(28, 25, 23, 0.22);
+  opacity: 0;
+  transform: scale(0.25);
+  animation: plushie-ripple-expand 420ms var(--plushie-ease-out) forwards;
+}
+
+@keyframes plushie-ripple-expand {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.22);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+/* Subtle empty-state gallery cue (asymmetric: 220ms enter, 150ms exit) */
 .plushie-empty-cue {
   position: absolute;
   inset: 0;
@@ -37,12 +71,17 @@
   pointer-events: none;
   opacity: 0;
   transform: scale(0.96);
-  transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out);
+  transition:
+    opacity 150ms var(--plushie-ease-out),
+    transform 150ms var(--plushie-ease-out);
 }
 
 .plushie-empty-cue.is-visible {
   opacity: 1;
   transform: scale(1);
+  transition:
+    opacity 220ms var(--plushie-ease-out),
+    transform 220ms var(--plushie-ease-out);
 }
 
 .plushie-empty-frame {
@@ -69,7 +108,7 @@
   color: rgba(28, 25, 23, 0.44);
 }
 
-/* Whisper hint when pit is full */
+/* Whisper hint when pit is full (asymmetric: 220ms enter, 150ms exit) */
 .plushie-status-whisper {
   position: absolute;
   top: 22px;
@@ -82,12 +121,17 @@
   text-transform: uppercase;
   color: rgba(28, 25, 23, 0.44);
   opacity: 0;
-  transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out);
+  transition:
+    opacity 150ms var(--plushie-ease-out),
+    transform 150ms var(--plushie-ease-out);
 }
 
 .plushie-status-whisper.is-visible {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
+  transition:
+    opacity 220ms var(--plushie-ease-out),
+    transform 220ms var(--plushie-ease-out);
 }
 
 /* Floating dock anchor */
@@ -100,7 +144,6 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
   max-width: calc(100vw - 24px);
 }
 
@@ -129,6 +172,30 @@
   flex-shrink: 0;
 }
 
+/* Zero-layout-shift blur-masked label crossfade */
+.plushie-morph-stack {
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+}
+
+.plushie-morph-item {
+  grid-area: 1 / 1;
+  opacity: 0;
+  filter: blur(2px);
+  transform: scale(0.96);
+  transition:
+    opacity 160ms var(--plushie-ease-out),
+    filter 160ms var(--plushie-ease-out),
+    transform 160ms var(--plushie-ease-out);
+}
+
+.plushie-morph-item.is-current {
+  opacity: 1;
+  filter: blur(0);
+  transform: scale(1);
+}
+
 /* FILL / FULL Counter */
 .plushie-counter {
   position: relative;
@@ -147,7 +214,9 @@
   border-radius: 999px;
   background: rgba(28, 25, 23, 0.06);
   color: #57534e;
-  transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out);
+  transition:
+    background-color 180ms var(--plushie-ease-out),
+    color 180ms var(--plushie-ease-out);
 }
 
 .plushie-counter.is-full .plushie-counter-badge {
@@ -156,6 +225,8 @@
 }
 
 .plushie-counter-nums {
+  display: inline-flex;
+  align-items: baseline;
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -186,7 +257,7 @@
   border-radius: 999px;
   background: #1c1917;
   transform-origin: left center;
-  transition: transform 180ms var(--ease-out);
+  transition: transform 180ms var(--plushie-ease-out);
 }
 
 /* Dock Buttons (instant press feedback + touch-safe hover) */
@@ -207,9 +278,9 @@
   gap: 6px;
   white-space: nowrap;
   transition:
-    background-color 150ms var(--ease-out),
-    color 150ms var(--ease-out),
-    transform 120ms var(--ease-out);
+    background-color 150ms var(--plushie-ease-out),
+    color 150ms var(--plushie-ease-out),
+    transform 120ms var(--plushie-ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -229,6 +300,10 @@
   .plushie-tuner-close:hover {
     background: rgba(28, 25, 23, 0.06);
     color: #1c1917;
+  }
+
+  .plushie-slider-thumb:hover {
+    transform: scale(1.12);
   }
 }
 
@@ -259,11 +334,17 @@
   flex-shrink: 0;
 }
 
-/* Collapsible Physics & Squish Tuner (origin-aware, interruptible transition, never scale(0)) */
+/* Base UI Popover Positioner & Popup (origin-aware, interruptible, never scale(0)) */
+.plushie-tuner-positioner {
+  z-index: 30;
+}
+
 .plushie-tuner {
   width: min(468px, calc(100vw - 24px));
   padding: 14px 16px 16px;
   border-radius: 20px;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  color: #1c1917;
   background: rgba(255, 255, 255, 0.84);
   backdrop-filter: blur(22px) saturate(180%);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
@@ -272,26 +353,26 @@
     0 18px 42px rgba(28, 25, 23, 0.1),
     0 2px 8px rgba(28, 25, 23, 0.04),
     inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  transform-origin: bottom right;
-  opacity: 0;
-  transform: translateY(6px) scale(0.95);
-  pointer-events: none;
-  visibility: hidden;
+  transform-origin: var(--transform-origin);
+  opacity: 1;
+  transform: scale(1);
+  outline: none;
   transition:
-    opacity 160ms var(--ease-out),
-    transform 180ms var(--ease-out),
-    visibility 0ms linear 180ms;
+    opacity 200ms var(--plushie-ease-out),
+    transform 200ms var(--plushie-ease-out);
 }
 
-.plushie-tuner[data-open='true'] {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  pointer-events: auto;
-  visibility: visible;
+.plushie-tuner[data-starting-style] {
+  opacity: 0;
+  transform: scale(0.95);
+}
+
+.plushie-tuner[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.96);
   transition:
-    opacity 200ms var(--ease-out),
-    transform 220ms var(--ease-out),
-    visibility 0ms linear 0ms;
+    opacity 150ms var(--plushie-ease-out),
+    transform 150ms var(--plushie-ease-out);
 }
 
 .plushie-tuner-header {
@@ -304,6 +385,7 @@
 }
 
 .plushie-tuner-title {
+  margin: 0;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -328,13 +410,19 @@
   border-radius: 999px;
   cursor: pointer;
   transition:
-    background-color 140ms var(--ease-out),
-    color 140ms var(--ease-out),
-    transform 120ms var(--ease-out);
+    background-color 140ms var(--plushie-ease-out),
+    color 140ms var(--plushie-ease-out),
+    transform 120ms var(--plushie-ease-out);
 }
 
 .plushie-tuner-reset:active {
   transform: scale(0.97);
+}
+
+.plushie-tuner-reset:focus-visible,
+.plushie-tuner-close:focus-visible {
+  outline: 2px solid #1c1917;
+  outline-offset: 2px;
 }
 
 .plushie-tuner-close {
@@ -352,9 +440,9 @@
   align-items: center;
   justify-content: center;
   transition:
-    background-color 140ms var(--ease-out),
-    color 140ms var(--ease-out),
-    transform 120ms var(--ease-out);
+    background-color 140ms var(--plushie-ease-out),
+    color 140ms var(--plushie-ease-out),
+    transform 120ms var(--plushie-ease-out);
 }
 
 .plushie-tuner-close:active {
@@ -370,7 +458,7 @@
 .plushie-tuner-group {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 10px;
 }
 
 .plushie-tuner-group-label {
@@ -381,11 +469,45 @@
   color: #78716c;
 }
 
+/* Non-uniform decorative stagger on Tuner slider rows when opening */
 .plushie-slider-row {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 180ms var(--plushie-ease-out),
+    transform 180ms var(--plushie-ease-out);
+}
+
+.plushie-tuner[data-starting-style] .plushie-slider-row {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.plushie-tuner[data-ending-style] .plushie-slider-row {
+  transition-delay: 0ms !important;
+}
+
+.plushie-slider-row[data-stagger='0'] {
+  transition-delay: 20ms;
+}
+
+.plushie-slider-row[data-stagger='1'] {
+  transition-delay: 45ms;
+}
+
+.plushie-slider-row[data-stagger='2'] {
+  transition-delay: 65ms;
+}
+
+.plushie-slider-row[data-stagger='3'] {
+  transition-delay: 80ms;
+}
+
+/* Base UI Slider */
+.plushie-slider-root {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  cursor: pointer;
+  gap: 5px;
 }
 
 .plushie-slider-meta {
@@ -399,6 +521,7 @@
   font-size: 11.5px;
   font-weight: 500;
   color: #292524;
+  cursor: pointer;
 }
 
 .plushie-slider-val {
@@ -409,60 +532,129 @@
   color: #78716c;
 }
 
-.plushie-slider {
-  -webkit-appearance: none;
-  appearance: none;
+.plushie-slider-control {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 5px 0;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.plushie-slider-track {
+  position: relative;
   width: 100%;
   height: 4px;
   border-radius: 999px;
   background: rgba(28, 25, 23, 0.11);
-  outline: none;
-  cursor: pointer;
 }
 
-.plushie-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 13px;
-  height: 13px;
+.plushie-slider-indicator {
+  height: 100%;
+  border-radius: 999px;
+  background: rgba(28, 25, 23, 0.72);
+}
+
+.plushie-slider-thumb {
+  width: 14px;
+  height: 14px;
   border-radius: 999px;
   background: #1c1917;
   border: 2px solid #ffffff;
-  box-shadow: 0 1px 4px rgba(28, 25, 23, 0.25);
-  transition: transform 120ms var(--ease-out);
+  box-shadow: 0 1px 4px rgba(28, 25, 23, 0.28);
+  transition: transform 120ms var(--plushie-ease-out);
 }
 
-.plushie-slider::-webkit-slider-thumb:active {
+.plushie-slider-thumb:active,
+.plushie-slider-thumb[data-dragging] {
   transform: scale(1.16);
 }
 
-.plushie-slider::-moz-range-thumb {
-  width: 13px;
-  height: 13px;
-  border-radius: 999px;
-  background: #1c1917;
-  border: 2px solid #ffffff;
-  box-shadow: 0 1px 4px rgba(28, 25, 23, 0.25);
+.plushie-slider-thumb:focus-visible {
+  outline: 2px solid #1c1917;
+  outline-offset: 2px;
 }
 
-/* Reduced motion & reduced transparency accessibility (Apple Design) */
+/* Reduced motion: preserve centering (translateX(-50%)) & progress bar (scaleX), remove vestibular movement */
 @media (prefers-reduced-motion: reduce) {
+  .plushie-tap-ripple {
+    display: none;
+  }
+
   .plushie-empty-cue,
+  .plushie-empty-cue.is-visible {
+    transform: none;
+    transition: opacity 140ms ease;
+  }
+
   .plushie-status-whisper,
+  .plushie-status-whisper.is-visible {
+    transform: translateX(-50%);
+    transition: opacity 140ms ease;
+  }
+
   .plushie-tuner,
+  .plushie-tuner[data-starting-style],
+  .plushie-tuner[data-ending-style] {
+    transform: none;
+    transition: opacity 140ms ease;
+  }
+
+  .plushie-slider-row,
+  .plushie-tuner[data-starting-style] .plushie-slider-row {
+    transform: none;
+    transition: opacity 120ms ease;
+    transition-delay: 0ms !important;
+  }
+
+  .plushie-morph-item {
+    filter: none;
+    transform: none;
+    transition: opacity 120ms ease;
+  }
+
   .plushie-dock-btn,
-  .plushie-counter-bar-fill {
-    transition-duration: 120ms;
-    transform: none !important;
+  .plushie-tuner-reset,
+  .plushie-tuner-close,
+  .plushie-slider-thumb {
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+
+  .plushie-dock-btn:active:not(:disabled),
+  .plushie-tuner-reset:active,
+  .plushie-tuner-close:active {
+    transform: none;
   }
 }
 
+/* Reduced transparency & high contrast (Apple Design §14) */
 @media (prefers-reduced-transparency: reduce) {
   .plushie-dock,
   .plushie-tuner {
     background: #ffffff;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .plushie-dock,
+  .plushie-tuner {
+    background: #ffffff;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: 1.5px solid #1c1917;
+  }
+
+  .plushie-dock-divider {
+    background: rgba(28, 25, 23, 0.35);
+  }
+
+  .plushie-empty-text,
+  .plushie-status-whisper,
+  .plushie-tuner-group-label,
+  .plushie-slider-val {
+    color: #1c1917;
   }
 }
 

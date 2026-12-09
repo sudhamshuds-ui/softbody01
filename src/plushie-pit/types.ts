@@ -127,10 +127,14 @@ export interface CursorTracker {
   /** Brief tap ripple pulse (0..1 decaying). */
   pokePulse: number;
   /** Pointer-down tracking for click-drag vs tap disambiguation. */
+  activePointerId: number | null;
   isPointerDown: boolean;
   isDragging: boolean;
   downPos: THREE.Vector3;
   downTime: number;
+  /** Short rolling velocity history (3 samples) for smooth drag release handoff. */
+  velHistory: THREE.Vector3[];
+  velHistoryIndex: number;
   /** Primary grabbed plushie ID during click-drag (respects grab offset). */
   grabbedId: number | null;
   grabOffset: THREE.Vector3;

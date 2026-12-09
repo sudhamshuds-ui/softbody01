@@ -23,6 +23,7 @@ interface PlushieSceneProps {
   config: PhysicsSquishConfig;
   backgroundColor: string;
   onSpawnAt: (x: number, y: number, z?: number) => void;
+  onTapRipple?: (clientX: number, clientY: number) => void;
 }
 
 // Reusable scratch vectors (zero allocations in useFrame)
@@ -79,10 +80,12 @@ export function PlushieScene({
   config,
   backgroundColor,
   onSpawnAt,
+  onTapRipple,
 }: PlushieSceneProps) {
   const handlesRef = useRef<Map<number, PlushieRuntimeHandle>>(new Map());
   const configRef = useRef(config);
   const isFullRef = useRef(plushies.length >= maxCount);
+  const reducedMotionRef = useRef(false);
 
   useEffect(() => {
     configRef.current = config;
@@ -91,6 +94,16 @@ export function PlushieScene({
   useEffect(() => {
     isFullRef.current = plushies.length >= maxCount;
   }, [plushies.length, maxCount]);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotionRef.current = mq.matches;
+    const onChange = (ev: MediaQueryListEvent) => {
+      reducedMotionRef.current = ev.matches;
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   const lastSpawnTimeRef = useRef(0);
   const lastSpawnPosRef = useRef(new THREE.Vector2(999, 999));
@@ -102,10 +115,17 @@ export function PlushieScene({
     velocity: new THREE.Vector3(),
     activity: 0,
     pokePulse: 0,
+    activePointerId: null,
     isPointerDown: false,
     isDragging: false,
     downPos: new THREE.Vector3(),
     downTime: 0,
+    velHistory: [
+      new THREE.Vector3(),
+      new THREE.Vector3(),
+      new THREE.Vector3(),
+    ],
+    velHistoryIndex: 0,
     grabbedId: null,
     grabOffset: new THREE.Vector3(),
   });
@@ -163,10 +183,12 @@ export function PlushieScene({
     });
   }, []);
 
-  // Global pointerup safeguard so releasing outside the canvas never leaves drag stuck
+  // Global pointerup safeguard matching the active pointerId
   useEffect(() => {
-    const handleWindowPointerUp = () => {
+    const handleWindowPointerUp = (ev: PointerEvent) => {
       const c = cursorRef.current;
+      if (c.activePointerId !== null && ev.pointerId !== c.activePointerId) return;
+      c.activePointerId = null;
       c.isPointerDown = false;
       c.isDragging = false;
       c.grabbedId = null;
@@ -195,6 +217,7 @@ export function PlushieScene({
   const handlePointerEnter = useCallback(
     (e: ThreeEvent<PointerEvent>) => {
       const c = cursorRef.current;
+      if (c.activePointerId !== null && e.pointerId !== c.activePointerId) return;
       c.active = true;
       c.target.set(e.point.x, e.point.y, container.depth * 0.18);
       c.position.copy(c.target);
@@ -213,6 +236,9 @@ export function PlushieScene({
   const handlePointerMove = useCallback(
     (e: ThreeEvent<PointerEvent>) => {
       const c = cursorRef.current;
+      // Multi-touch protection: ignore secondary touches while a drag/press is active
+      if (c.activePointerId !== null && e.pointerId !== c.activePointerId) return;
+
       c.active = true;
       c.target.set(e.point.x, e.point.y, container.depth * 0.18);
 
@@ -260,10 +286,14 @@ export function PlushieScene({
   const handlePointerDown = useCallback(
     (e: ThreeEvent<PointerEvent>) => {
       const c = cursorRef.current;
+      // Ignore secondary touch points while primary pointer is active
+      if (c.isPointerDown && c.activePointerId !== e.pointerId) return;
+
       const px = e.point.x;
       const py = e.point.y;
       const pz = container.depth * 0.18;
 
+      c.activePointerId = e.pointerId;
       c.active = true;
       c.target.set(px, py, pz);
       c.position.set(px, py, pz);
@@ -294,20 +324,23 @@ export function PlushieScene({
   const handlePointerUp = useCallback(
     (e: ThreeEvent<PointerEvent>) => {
       const c = cursorRef.current;
+      if (c.activePointerId !== null && e.pointerId !== c.activePointerId) return;
+
       const wasDown = c.isPointerDown;
       const wasDragging = c.isDragging;
       const elapsed = performance.now() - c.downTime;
 
+      c.activePointerId = null;
       c.isPointerDown = false;
       c.isDragging = false;
       c.grabbedId = null;
 
-      // Clean tap (short press without dragging): emit soft radial spread wave!
+      // Clean tap (short press without dragging): emit soft radial spread wave + same-frame visual ripple
       if (wasDown && !wasDragging && elapsed < 360) {
         c.pokePulse = 1.0;
         triggerTapSpread(e.point.x, e.point.y, container.depth * 0.12);
+        onTapRipple?.(e.nativeEvent.clientX, e.nativeEvent.clientY);
 
-        // On touch/click when not yet full, also spawn a plushie if the pit has very few
         if (!isFullRef.current && handlesRef.current.size < 3) {
           const [sx, sy] = clampToContainer(e.point.x, e.point.y);
           lastSpawnTimeRef.current = performance.now();
@@ -316,7 +349,7 @@ export function PlushieScene({
         }
       }
     },
-    [clampToContainer, container.depth, onSpawnAt, triggerTapSpread],
+    [clampToContainer, container.depth, onSpawnAt, onTapRipple, triggerTapSpread],
   );
 
   // Main 60fps zero-G physics, wind/turbulence, drag, squash & stretch, and squish shader loop
@@ -325,19 +358,29 @@ export function PlushieScene({
     const nowSec = performance.now() * 0.001;
     const cfg = configRef.current;
     const cursor = cursorRef.current;
+    const reduceMotion = reducedMotionRef.current;
 
-    // 1. Smoothly update cursor tracker & pointer velocity
+    // 1. Smoothly update cursor tracker & 3-sample rolling pointer velocity window
     const prevX = cursor.position.x;
     const prevY = cursor.position.y;
     const prevZ = cursor.position.z;
     const lerpAlpha = 1 - Math.exp(-(cursor.isDragging ? 30 : 22) * dt);
     cursor.position.lerp(cursor.target, lerpAlpha);
     const invDt = dt > 1e-4 ? 1 / dt : 60;
-    cursor.velocity.set(
+
+    const sample = cursor.velHistory[cursor.velHistoryIndex];
+    sample.set(
       THREE.MathUtils.clamp((cursor.position.x - prevX) * invDt, -16, 16),
       THREE.MathUtils.clamp((cursor.position.y - prevY) * invDt, -16, 16),
       THREE.MathUtils.clamp((cursor.position.z - prevZ) * invDt, -6, 6),
     );
+    cursor.velHistoryIndex = (cursor.velHistoryIndex + 1) % cursor.velHistory.length;
+
+    cursor.velocity.set(0, 0, 0);
+    for (let s = 0; s < cursor.velHistory.length; s++) {
+      cursor.velocity.add(cursor.velHistory[s]);
+    }
+    cursor.velocity.divideScalar(cursor.velHistory.length);
 
     const targetActivity = cursor.active ? 1 : 0;
     cursor.activity = THREE.MathUtils.lerp(
@@ -383,8 +426,9 @@ export function PlushieScene({
         -h.worldPos.z * cfg.cozyPull * 1.05,
       );
 
-      // 3b. Continuous ambient wind / zero-G turbulence so plushies stay alive, drifting & turning
-      if (cfg.turbulence > 0.001) {
+      // 3b. Continuous ambient wind / zero-G turbulence (softened under reduced motion)
+      const effectiveTurbulence = reduceMotion ? cfg.turbulence * 0.15 : cfg.turbulence;
+      if (effectiveTurbulence > 0.001) {
         const phase = h.id * 1.6180339;
         const px = h.worldPos.x * 0.65;
         const py = h.worldPos.y * 0.65;
@@ -399,14 +443,14 @@ export function PlushieScene({
         const windZ =
           Math.sin(nowSec * 0.92 + px - py + phase * 0.9) * 0.42;
 
-        _tmpForce.x += windX * cfg.turbulence * 0.95;
-        _tmpForce.y += windY * cfg.turbulence * 0.95;
-        _tmpForce.z += windZ * cfg.turbulence * 0.55;
+        _tmpForce.x += windX * effectiveTurbulence * 0.95;
+        _tmpForce.y += windY * effectiveTurbulence * 0.95;
+        _tmpForce.z += windZ * effectiveTurbulence * 0.55;
 
         // Gentle continuous swirl torque so they slowly turn and catch highlights
-        const swirlTx = Math.sin(nowSec * 0.62 + phase * 1.3) * 0.055 * cfg.turbulence;
-        const swirlTy = Math.cos(nowSec * 0.54 + phase * 0.85) * 0.065 * cfg.turbulence;
-        const swirlTz = Math.sin(nowSec * 0.48 - phase * 1.1) * 0.05 * cfg.turbulence;
+        const swirlTx = Math.sin(nowSec * 0.62 + phase * 1.3) * 0.055 * effectiveTurbulence;
+        const swirlTy = Math.cos(nowSec * 0.54 + phase * 0.85) * 0.065 * effectiveTurbulence;
+        const swirlTz = Math.sin(nowSec * 0.48 - phase * 1.1) * 0.05 * effectiveTurbulence;
         h.body.applyTorqueImpulse(
           {
             x: swirlTx * mass * dt,
@@ -529,16 +573,18 @@ export function PlushieScene({
         );
       }
 
-      // 3d. Elastic pop-in curve (0 -> ~1.16 -> 1.0)
+      // 3d. Elastic pop-in curve (critically damped under reduced motion)
       const age = Math.max(0, nowSec - h.spawnedAt);
       const popScale =
         age >= 0.95
           ? 1.0
-          : THREE.MathUtils.clamp(
-              1 - Math.exp(-7.2 * age) * Math.cos(13.8 * age),
-              0.01,
-              1.22,
-            );
+          : reduceMotion
+            ? THREE.MathUtils.clamp(1 - Math.exp(-9.5 * age), 0.15, 1.0)
+            : THREE.MathUtils.clamp(
+                1 - Math.exp(-7.2 * age) * Math.cos(13.8 * age),
+                0.01,
+                1.22,
+              );
 
       // 3e. Volume-preserving squash & stretch driven by acceleration + cursor pressure
       _tmpAccel.subVectors(_tmpVel, h.prevVel);

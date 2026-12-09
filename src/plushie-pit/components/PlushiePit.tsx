@@ -1,6 +1,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas } from '@react-three/fiber';
+import clsx from 'clsx';
 import {
   DEFAULT_BACKGROUND,
   DEFAULT_CONTAINER,
@@ -16,6 +17,12 @@ import type {
 import { FloatingDock } from './FloatingDock';
 import { PlushieScene } from './PlushieScene';
 import '../styles/plushie-pit.css';
+
+interface TapRipple {
+  id: number;
+  x: number;
+  y: number;
+}
 
 /**
  * Self-contained interactive 3D pillowy plushies sandbox.
@@ -40,11 +47,14 @@ export function PlushiePit({
     [initialConfig],
   );
 
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const [config, setConfig] = useState<PhysicsSquishConfig>(defaultConfig);
   const [plushies, setPlushies] = useState<PlushieInstance[]>([]);
   const [autoFilling, setAutoFilling] = useState(false);
+  const [ripples, setRipples] = useState<TapRipple[]>([]);
 
   const nextIdRef = useRef(1);
+  const nextRippleIdRef = useRef(1);
   const lastDefinitionIdRef = useRef<string | undefined>(undefined);
 
   const isEmpty = plushies.length === 0;
@@ -88,6 +98,20 @@ export function PlushiePit({
     [container.depth, maxCount, registry],
   );
 
+  // Same-frame visual ripple ring at tap location (Apple Design causality)
+  const handleTapRipple = useCallback((clientX: number, clientY: number) => {
+    const rect = rootRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const id = nextRippleIdRef.current++;
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+
+    setRipples((prev) => [...prev.slice(-3), { id, x, y }]);
+    window.setTimeout(() => {
+      setRipples((prev) => prev.filter((r) => r.id !== id));
+    }, 460);
+  }, []);
+
   // Smooth Auto-Fill streamer across the expanded portrait cavity
   useEffect(() => {
     if (!activeAutoFill) return;
@@ -127,7 +151,8 @@ export function PlushiePit({
 
   return (
     <div
-      className={`plushie-pit-root ${className ?? ''}`}
+      ref={rootRef}
+      className={clsx('plushie-pit-root', className)}
       style={{ backgroundColor, ...style }}
     >
       <div className="plushie-pit-canvas-wrap">
@@ -151,14 +176,26 @@ export function PlushiePit({
               config={config}
               backgroundColor={backgroundColor}
               onSpawnAt={spawnAt}
+              onTapRipple={handleTapRipple}
             />
           </Suspense>
         </Canvas>
       </div>
 
+      {/* Same-frame expanding hairline ripple on tap-to-spread */}
+      <div className="plushie-ripple-layer" aria-hidden="true">
+        {ripples.map((r) => (
+          <span
+            key={r.id}
+            className="plushie-tap-ripple"
+            style={{ left: `${r.x}px`, top: `${r.y}px` }}
+          />
+        ))}
+      </div>
+
       {/* Subtle empty-state gallery cue that fades out on first spawn */}
       <div
-        className={`plushie-empty-cue ${isEmpty ? 'is-visible' : ''}`}
+        className={clsx('plushie-empty-cue', isEmpty && 'is-visible')}
         aria-hidden={!isEmpty}
       >
         <div className="plushie-empty-frame" />
@@ -167,7 +204,7 @@ export function PlushiePit({
 
       {/* Subtle status whisper once full */}
       <div
-        className={`plushie-status-whisper ${isFull ? 'is-visible' : ''}`}
+        className={clsx('plushie-status-whisper', isFull && 'is-visible')}
         aria-hidden={!isFull}
       >
         Drag to move · Tap to spread
