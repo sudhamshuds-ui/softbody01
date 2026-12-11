@@ -722,8 +722,10 @@ export function PlushieScene({
 
       const impactMag = _tmpAccel.length();
       const speedMag = _tmpVel.length();
+      // Small deadzone on impactMag eliminates Rapier resting-contact micro-jitter while keeping juicy bounces
+      const cleanImpact = Math.max(0, impactMag - 0.18);
       const targetSquash = THREE.MathUtils.clamp(
-        (speedMag * 0.038 + impactMag * 0.16 + cursorProximity * 0.28) *
+        (speedMag * 0.036 + cleanImpact * 0.16 + cursorProximity * 0.28) *
           (cfg.squashStretch / 0.22),
         0,
         0.34,
@@ -805,8 +807,8 @@ export function PlushieScene({
           totalBounceW += w;
         }
 
-        // Strict touching threshold for geometric seam flattening
-        const squishThreshold = sumR * 1.08;
+        // Cutoff strictly beyond (1.0 + bevel) so excess is guaranteed 0.0 before entering/leaving array (zero snapping!)
+        const squishThreshold = sumR * 1.28;
         if (distSq < squishThreshold * squishThreshold && distSq > 1e-6) {
           if (foundCount < MAX_SQUISH_NEIGHBORS) {
             _neighborScratch[foundCount].distSq = distSq;

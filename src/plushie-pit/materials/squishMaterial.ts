@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { PlushieMaterialPreset } from '../types';
 
-export const MAX_SQUISH_NEIGHBORS = 6;
+export const MAX_SQUISH_NEIGHBORS = 10;
 
 export interface SquishUniforms {
   uLocalCursorPos: { value: THREE.Vector3 };
@@ -62,8 +62,10 @@ vec4 evalSquish(vec3 pos, vec3 nrm) {
       float proj = dot(p, nDir);
       float excess = proj - (planeDist - bevel);
       if (excess > 0.0) {
+        // Smooth C1 boundary fade so deformation is guaranteed 0.0 well before array cutoff (zero idle popping!)
+        float entryFade = smoothstep(1.22, 1.02, planeDist);
         float flatAmount = (excess * excess) / (excess + bevel);
-        float squish = flatAmount * uNeighborSquish;
+        float squish = flatAmount * uNeighborSquish * entryFade;
         p -= nDir * squish;
 
         vec3 perp = p - nDir * dot(p, nDir);
@@ -125,7 +127,8 @@ void main() {
       vec4 nb = uLocalNeighbors[i];
       float excess = dot(position, nb.xyz) - (nb.w - bevel);
       if (excess > 0.0) {
-        float w = clamp((excess / (excess + bevel)) * 0.20 * uNeighborSquish, 0.0, 0.22);
+        float entryFade = smoothstep(1.22, 1.02, nb.w);
+        float w = clamp((excess / (excess + bevel)) * 0.20 * uNeighborSquish * entryFade, 0.0, 0.22);
         smoothN = normalize(mix(smoothN, nb.xyz, w));
       }
     }

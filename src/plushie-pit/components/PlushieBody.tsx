@@ -289,8 +289,8 @@ export function PlushieBody({
     >
       <BallCollider
         args={[colliderRadius]}
-        restitution={0.28}
-        friction={0.26}
+        restitution={0.14}
+        friction={0.28}
         density={1.0}
       />
       <group ref={visualGroupRef} scale={0.01}>
