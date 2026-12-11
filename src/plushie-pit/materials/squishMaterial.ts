@@ -181,28 +181,29 @@ void main() {
   vec3 shaded = mix(gradColor, uShadowColor, shadowMask * shadowAmt);
   shaded = mix(shaded, uColorTop, litBoost * mix(0.14, 0.22, uDarkMode));
 
-  // 3. Controlled, saturation-preserving Subsurface Scattering (SSS)
-  //    Toned down in light mode so colors stay bold & distinct; gently glows in dark mode!
+  // 3. Balanced, saturation-preserving Subsurface Scattering (SSS)
+  //    ~20-25% luminous edge & terminator translucency in light mode (without whitewashing core colors),
+  //    ramping smoothly into a soft lantern glow in dark mode!
   float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
-  float terminatorSss = exp(-pow((ndotl - 0.36) * 3.4, 2.0));
-  float edgeThin = pow(1.0 - ndotv, 2.15);
-  float backLight = smoothstep(0.15, 0.90, 1.0 - ndotl);
+  float terminatorSss = exp(-pow((ndotl - 0.36) * 3.1, 2.0));
+  float edgeThin = pow(1.0 - ndotv, 1.95);
+  float backLight = smoothstep(0.12, 0.90, 1.0 - ndotl);
 
-  float glowScale = clamp(uFresnelStrength, 0.08, 0.70);
-  float lightSss = (terminatorSss * 0.11 + edgeThin * (0.09 + backLight * 0.08)) * (0.55 + glowScale);
-  float darkSss = (terminatorSss * 0.16 + edgeThin * (0.34 + backLight * 0.24)) * (0.75 + glowScale);
+  float glowScale = clamp(uFresnelStrength, 0.08, 0.72);
+  float lightSss = (terminatorSss * 0.22 + edgeThin * (0.28 + backLight * 0.24)) * (0.68 + glowScale * 0.65);
+  float darkSss = (terminatorSss * 0.24 + edgeThin * (0.42 + backLight * 0.28)) * (0.82 + glowScale * 0.85);
   float sssAmt = mix(lightSss, darkSss, uDarkMode);
 
-  // Mix softly before adding a touch of radiance so bright hues never clip/desaturate to white
-  shaded = mix(shaded, uSubsurfaceColor, clamp(sssAmt * 0.55, 0.0, 0.34));
-  shaded += uSubsurfaceColor * (sssAmt * mix(0.18, 0.58, uDarkMode));
+  // Mix softly toward saturated subsurface hue + add controlled backlit radiance
+  shaded = mix(shaded, uSubsurfaceColor, clamp(sssAmt * 0.48, 0.0, 0.34));
+  shaded += uSubsurfaceColor * (sssAmt * mix(0.38, 0.66, uDarkMode));
 
-  // Subtle rim halo: restrained in light mode, soft glowing lantern edge in dark mode
-  float fresnelRim = pow(1.0 - ndotv, 2.8);
-  float rimAmt = fresnelRim * mix(glowScale * 0.26, glowScale * 0.78 + 0.18, uDarkMode);
-  shaded = mix(shaded, uRimColor, clamp(rimAmt, 0.0, mix(0.20, 0.52, uDarkMode)));
+  // Soft luminous Fresnel rim halo along curved edges
+  float fresnelRim = pow(1.0 - ndotv, 2.35);
+  float rimAmt = fresnelRim * mix(glowScale * 0.56 + 0.12, glowScale * 0.85 + 0.22, uDarkMode);
+  shaded = mix(shaded, uRimColor, clamp(rimAmt, 0.0, mix(0.34, 0.56, uDarkMode)));
   // Extra soft emissive edge bloom in dark mode
-  shaded += uRimColor * (fresnelRim * uDarkMode * 0.24);
+  shaded += uRimColor * (fresnelRim * uDarkMode * 0.26);
 
   // 4. Flicker-free temporally-smoothed neighbor color bounce (computed in world space across ALL neighbors)
   if (uBounceStrength > 0.001) {
