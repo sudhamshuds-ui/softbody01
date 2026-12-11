@@ -20,8 +20,8 @@ export function ContainerWalls({ container }: ContainerWallsProps) {
     <RigidBody
       type="fixed"
       colliders={false}
-      restitution={0.24}
-      friction={0.08}
+      restitution={0.52}
+      friction={0.05}
     >
       {/* Floor */}
       <CuboidCollider

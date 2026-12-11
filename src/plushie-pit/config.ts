@@ -12,11 +12,11 @@ export const DEFAULT_BACKGROUND = '#f6f5f2';
 
 export const DEFAULT_PHYSICS_SQUISH_CONFIG: PhysicsSquishConfig = {
   gravity: 0,
-  turbulence: 1.05,
-  linearDamping: 1.35,
-  angularDamping: 2.6,
-  cozyPull: 0.45,
-  cursorPush: 5.2,
+  turbulence: 1.65,
+  linearDamping: 0.72,
+  angularDamping: 1.35,
+  cozyPull: 0.08,
+  cursorPush: 5.4,
   cursorIndent: 0.18,
   neighborSquish: 0.88,
   squashStretch: 0.22,

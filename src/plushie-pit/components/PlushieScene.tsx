@@ -38,10 +38,8 @@ const _tmpTorque = new THREE.Vector3();
 const _tmpCursorDelta = new THREE.Vector3();
 const _tmpGrabTarget = new THREE.Vector3();
 const _tmpForward = new THREE.Vector3();
-const _tmpUp = new THREE.Vector3();
 const _tmpCross = new THREE.Vector3();
 const _worldForward = new THREE.Vector3(0, 0, 1);
-const _worldUp = new THREE.Vector3(0, 1, 0);
 const _tmpBounceDir = new THREE.Vector3();
 const _tmpBounceColor = new THREE.Color();
 const _lightBgColor = new THREE.Color('#f6f5f2');
@@ -548,25 +546,25 @@ export function PlushieScene({
     const dragClusterRadius = 2.0;
     const dragClusterRadiusSq = dragClusterRadius * dragClusterRadius;
 
-    // Calm dual wandering counter-rotating eddies (upper & lower cavity) so bots drift
-    // smoothly in figure-8 currents across the portrait frame without aggressive rushing
-    const eddyShiftX = Math.sin(nowSec * 0.16) * 0.72;
-    const eddyShiftY = Math.cos(nowSec * 0.12) * 0.38;
+    // Calm dual wandering counter-rotating eddies (upper & lower cavity) so all 48 bots
+    // continuously float, weave, and drift across the entire invisible portrait box without clumping
+    const eddyShiftX = Math.sin(nowSec * 0.21) * 0.82;
+    const eddyShiftY = Math.cos(nowSec * 0.16) * 0.44;
     const topEddyX = eddyShiftX;
-    const topEddyY = 1.25 + eddyShiftY;
+    const topEddyY = 1.32 + eddyShiftY;
     const botEddyX = -eddyShiftX;
-    const botEddyY = -1.25 - eddyShiftY;
-    // Slowly breathes eddy circulation over ~40s for serene, organic motion
-    const swirlSign = Math.sin(nowSec * 0.15);
+    const botEddyY = -1.32 - eddyShiftY;
+    // Slowly breathes eddy circulation over ~30s for serene, organic motion
+    const swirlSign = Math.sin(nowSec * 0.2);
     const swirlEnvelope =
-      (swirlSign >= 0 ? 1 : -1) * (0.45 + 0.55 * Math.abs(swirlSign));
+      (swirlSign >= 0 ? 1 : -1) * (0.48 + 0.52 * Math.abs(swirlSign));
 
     const wallHalfW = container.width * 0.5;
     const wallHalfH = container.height * 0.5;
     const wallHalfD = container.depth * 0.5;
-    const wallCushionDepth = 0.62;
+    const wallShockZone = 0.24;
 
-    // 3. Per-plushie calm zero-G drift, pillow shock absorption, face-to-camera spring, and reactive expressions
+    // 3. Per-plushie calm zero-G floating, free rolling, soft shock absorption, and reactive expressions
     for (let i = 0; i < count; i++) {
       const h = handles[i];
       const uniforms = h.squishUniforms;
@@ -575,112 +573,119 @@ export function PlushieScene({
       const lvInit = h.body.linvel();
       _tmpVel.set(lvInit.x, lvInit.y, lvInit.z);
 
-      // 3a. Soft zero-G centering breath (keeps family harmonious without locking into a central clump)
+      // 3a. Feather-light centering whisper (free in X/Y so bots roam the whole cavity; soft Z focal centering)
       _tmpForce.set(
-        -h.worldPos.x * cfg.cozyPull * 0.28,
-        -h.worldPos.y * cfg.cozyPull * 0.24,
-        -h.worldPos.z * Math.max(0.45, cfg.cozyPull) * 0.9,
+        -h.worldPos.x * cfg.cozyPull * 0.2,
+        -h.worldPos.y * cfg.cozyPull * 0.18,
+        -h.worldPos.z * Math.max(0.32, cfg.cozyPull) * 0.82,
       );
 
-      // 3a-2. Soft pillow air-cushion near all 6 invisible walls (shock-absorbs wall bumps smoothly)
+      // 3a-2. Thin high-speed-only wall shock absorber (absorbs aggressive wall slams without shrinking the room)
       {
-        const marginX = wallHalfW - h.visualRadius * 0.85;
-        const marginY = wallHalfH - h.visualRadius * 0.85;
-        const marginZ = wallHalfD - h.visualRadius * 0.75;
+        const marginX = wallHalfW - h.visualRadius * 0.8;
+        const marginY = wallHalfH - h.visualRadius * 0.8;
+        const marginZ = wallHalfD - h.visualRadius * 0.72;
 
-        const overX = Math.abs(h.worldPos.x) - (marginX - wallCushionDepth);
+        const overX = Math.abs(h.worldPos.x) - (marginX - wallShockZone);
         if (overX > 0) {
           const signX = h.worldPos.x >= 0 ? 1 : -1;
-          const depth = Math.min(1.2, overX / wallCushionDepth);
-          const outwardV = _tmpVel.x * signX;
-          // Absorb outward impact momentum + soft inward pillow cushion
-          _tmpForce.x -= signX * (depth * depth * 1.9 + Math.max(0, outwardV) * depth * 3.8);
+          const excessV = _tmpVel.x * signX - 1.35;
+          if (excessV > 0) {
+            const depth = Math.min(1, overX / wallShockZone);
+            _tmpForce.x -= signX * excessV * depth * 3.0;
+          }
         }
 
-        const overY = Math.abs(h.worldPos.y) - (marginY - wallCushionDepth);
+        const overY = Math.abs(h.worldPos.y) - (marginY - wallShockZone);
         if (overY > 0) {
           const signY = h.worldPos.y >= 0 ? 1 : -1;
-          const depth = Math.min(1.2, overY / wallCushionDepth);
-          const outwardV = _tmpVel.y * signY;
-          _tmpForce.y -= signY * (depth * depth * 1.9 + Math.max(0, outwardV) * depth * 3.8);
+          const excessV = _tmpVel.y * signY - 1.35;
+          if (excessV > 0) {
+            const depth = Math.min(1, overY / wallShockZone);
+            _tmpForce.y -= signY * excessV * depth * 3.0;
+          }
         }
 
-        const overZ = Math.abs(h.worldPos.z) - (marginZ - wallCushionDepth * 0.7);
+        const overZ = Math.abs(h.worldPos.z) - (marginZ - wallShockZone * 0.75);
         if (overZ > 0) {
           const signZ = h.worldPos.z >= 0 ? 1 : -1;
-          const depth = Math.min(1.2, overZ / (wallCushionDepth * 0.7));
-          const outwardV = _tmpVel.z * signZ;
-          _tmpForce.z -= signZ * (depth * depth * 1.6 + Math.max(0, outwardV) * depth * 3.2);
+          const excessV = _tmpVel.z * signZ - 0.9;
+          if (excessV > 0) {
+            const depth = Math.min(1, overZ / (wallShockZone * 0.75));
+            _tmpForce.z -= signZ * excessV * depth * 2.6;
+          }
         }
       }
 
-      // 3b. Calm zero-G dual-eddy drift + gentle cruise governor (softened under reduced motion)
+      // 3b. Calm, lively zero-G dual-eddy floating currents + free rolling torque (softened under reduced motion)
       const effectiveTurbulence = reduceMotion ? cfg.turbulence * 0.14 : cfg.turbulence;
       if (effectiveTurbulence > 0.001) {
         const phase = h.id * 1.6180339;
-        const px = h.worldPos.x * 0.52;
-        const py = h.worldPos.y * 0.46;
-        const pz = h.worldPos.z * 0.8;
+        const px = h.worldPos.x * 0.54;
+        const py = h.worldPos.y * 0.48;
+        const pz = h.worldPos.z * 0.82;
 
-        // 1) Gentle upper + lower counter-rotating eddies -> serene figure-8 currents
+        // 1) Upper + lower counter-rotating eddies -> graceful figure-8 circulation across the full frame
         const tdx = h.worldPos.x - topEddyX;
         const tdy = h.worldPos.y - topEddyY;
-        const tDist = Math.hypot(tdx, tdy) + 0.65;
-        const tWeight = 1 / (1 + tDist * tDist * 0.16);
+        const tDist = Math.hypot(tdx, tdy) + 0.58;
+        const tWeight = 1 / (1 + tDist * tDist * 0.15);
 
         const bdx = h.worldPos.x - botEddyX;
         const bdy = h.worldPos.y - botEddyY;
-        const bDist = Math.hypot(bdx, bdy) + 0.65;
-        const bWeight = 1 / (1 + bDist * bDist * 0.16);
+        const bDist = Math.hypot(bdx, bdy) + 0.58;
+        const bWeight = 1 / (1 + bDist * bDist * 0.15);
 
         const eddyX =
           ((-tdy / tDist) * tWeight + (bdy / bDist) * bWeight) * swirlEnvelope;
         const eddyY =
           ((tdx / tDist) * tWeight + (-bdx / bDist) * bWeight) * swirlEnvelope;
 
-        // 2) Slow buoyant breathing waves so bots gently weave past one another
+        // 2) Individual buoyant drift waves so bots float independently and cross paths smoothly
         const waveX =
-          Math.sin(nowSec * 0.48 + py * 1.15 + phase * 0.7) * 0.62 +
-          Math.cos(nowSec * 0.76 - pz + phase * 1.1) * 0.34;
+          Math.sin(nowSec * 0.62 + py * 1.2 + phase * 0.7) * 0.65 +
+          Math.cos(nowSec * 0.96 - pz + phase * 1.1) * 0.36;
         const waveY =
-          Math.cos(nowSec * 0.44 + px * 1.15 + phase * 0.85) * 0.62 +
-          Math.sin(nowSec * 0.71 + pz - phase * 0.95) * 0.34;
+          Math.cos(nowSec * 0.58 + px * 1.2 + phase * 0.85) * 0.65 +
+          Math.sin(nowSec * 0.91 + pz - phase * 0.95) * 0.36;
         const waveZ =
-          Math.sin(nowSec * 0.52 + px - py + phase * 0.9) * 0.32;
+          Math.sin(nowSec * 0.68 + px - py + phase * 0.9) * 0.4;
 
-        // 3) Very gentle center decompression when cozyPull is low so 48 bots don't freeze in a dense core
+        // 3) Subtle core breath when >6 bots are present so bots pass freely through center without clumping
         let radialX = 0;
         let radialY = 0;
         if (count > 6 && cfg.cozyPull < 1.2) {
           const coreDist = Math.hypot(h.worldPos.x, h.worldPos.y);
-          if (coreDist > 0.05 && coreDist < 1.45) {
-            const spread = (1 - coreDist / 1.45) * (1 - cfg.cozyPull / 1.2) * 0.28;
+          if (coreDist > 0.05 && coreDist < 1.35) {
+            const spread = (1 - coreDist / 1.35) * (1 - cfg.cozyPull / 1.2) * 0.12;
             radialX = (h.worldPos.x / coreDist) * spread;
             radialY = (h.worldPos.y / coreDist) * spread;
           }
         }
 
-        const curX = eddyX * 0.82 + waveX * 0.62 + radialX;
-        const curY = eddyY * 0.82 + waveY * 0.62 + radialY;
-        const curZ = waveZ * 0.4;
+        const curX = eddyX * 0.9 + waveX * 0.68 + radialX;
+        const curY = eddyY * 0.9 + waveY * 0.68 + radialY;
+        const curZ = waveZ * 0.44;
 
-        // 4) Calm cruise-speed envelope (target ~0.28–0.85 u/s: always floating, never aggressive)
+        // 4) Calm zero-G cruise envelope (target ~0.55–1.35 u/s: clearly floating & swirling, never frantic)
         const curSpeed = _tmpVel.length();
         const speedGain =
-          curSpeed < 0.38
-            ? 1.0 + (0.38 - curSpeed) * 0.9
-            : curSpeed > 0.95
-              ? Math.max(0.12, 1.0 - (curSpeed - 0.95) * 0.75)
+          curSpeed < 0.65
+            ? 1.0 + (0.65 - curSpeed) * 0.95
+            : curSpeed > 1.45
+              ? Math.max(0.14, 1.0 - (curSpeed - 1.45) * 0.65)
               : 1.0;
 
-        _tmpForce.x += curX * effectiveTurbulence * 0.66 * speedGain;
-        _tmpForce.y += curY * effectiveTurbulence * 0.66 * speedGain;
-        _tmpForce.z += curZ * effectiveTurbulence * 0.36 * speedGain;
+        _tmpForce.x += curX * effectiveTurbulence * 0.78 * speedGain;
+        _tmpForce.y += curY * effectiveTurbulence * 0.78 * speedGain;
+        _tmpForce.z += curZ * effectiveTurbulence * 0.44 * speedGain;
 
-        // Subtle, charming floating head-tilt torque (±10–18° sway without flipping eyes away)
-        const tiltTx = Math.sin(nowSec * 0.55 + phase * 1.3) * 0.022 * effectiveTurbulence;
-        const tiltTy = Math.cos(nowSec * 0.48 + phase * 0.85) * 0.026 * effectiveTurbulence;
-        const tiltTz = Math.sin(nowSec * 0.42 - phase * 1.1) * 0.024 * effectiveTurbulence;
+        // Natural floating rotation: playful free Z-roll + gentle 3D pitch/yaw sway
+        const tiltTx = Math.sin(nowSec * 0.65 + phase * 1.3) * 0.048 * effectiveTurbulence;
+        const tiltTy = Math.cos(nowSec * 0.58 + phase * 0.85) * 0.054 * effectiveTurbulence;
+        const tiltTz =
+          (swirlEnvelope * 0.032 + Math.sin(nowSec * 0.52 - phase * 1.1) * 0.068) *
+          effectiveTurbulence;
         h.body.applyTorqueImpulse(
           {
             x: tiltTx * mass * dt,
@@ -691,34 +696,30 @@ export function PlushieScene({
         );
       }
 
-      // 3b-2. Critically-damped face-to-camera PD spring so ~90%+ of bots smoothly face the viewer
-      // with readable eyes, gently tilting on bumps/drags and rolling right back from any 180° flip
+      // 3b-2. Cone-bounded face-to-camera guidance:
+      // - Completely FREE Z-axis roll so bots tilt, spin, and float at organic angles (never locked upright!)
+      // - Free 3D pitch/yaw wobble inside a generous ~50° front cone (_tmpForward.z >= 0.62)
+      // - Smooth gentle return torque ONLY if a bot turns past ~50° away, keeping eyes visible without feeling stiff
       {
-        const av = h.body.angvel();
         _tmpForward.set(0, 0, 1).applyQuaternion(h.worldQuat);
-        _tmpCross.crossVectors(_tmpForward, _worldForward);
-
-        // Escape 180° rear-facing dead-spot smoothly when a bot is turned directly away
-        const facingBack = _tmpForward.z < 0;
-        if (facingBack && _tmpCross.lengthSq() < 0.06) {
-          _tmpCross.y += h.id % 2 === 0 ? 0.85 : -0.85;
+        const fz = _tmpForward.z;
+        if (fz < 0.62) {
+          const av = h.body.angvel();
+          _tmpCross.crossVectors(_tmpForward, _worldForward);
+          if (fz < 0 && _tmpCross.lengthSq() < 0.06) {
+            _tmpCross.y += h.id % 2 === 0 ? 0.85 : -0.85;
+          }
+          const excess = (0.62 - fz) / 1.62;
+          const frontStrength = (0.95 + excess * 3.1) * Math.min(1, excess * 2.2);
+          h.body.applyTorqueImpulse(
+            {
+              x: (_tmpCross.x * frontStrength - av.x * 0.18) * mass * dt,
+              y: (_tmpCross.y * frontStrength - av.y * 0.18) * mass * dt,
+              z: 0,
+            },
+            true,
+          );
         }
-
-        const frontStrength = facingBack ? 5.2 : 3.2;
-        const upStrength = 1.65;
-        const rotDamp = 0.55;
-
-        _tmpUp.set(0, 1, 0).applyQuaternion(h.worldQuat);
-        const upAlignZ = _tmpUp.x * _worldUp.y - _tmpUp.y * _worldUp.x;
-
-        h.body.applyTorqueImpulse(
-          {
-            x: (_tmpCross.x * frontStrength - av.x * rotDamp) * mass * dt,
-            y: (_tmpCross.y * frontStrength - av.y * rotDamp) * mass * dt,
-            z: (_tmpCross.z * frontStrength + upAlignZ * upStrength - av.z * rotDamp) * mass * dt,
-          },
-          true,
-        );
       }
 
       // 3c. Cursor interaction: Click-Drag (direct 1:1 move) vs Hover (push & stir)
@@ -943,16 +944,17 @@ export function PlushieScene({
           bounceB += other.bounceColor.b * w;
           totalBounceW += w;
 
-          // Grok-to-grok pillow shock absorption: viscously cushions approaching contact speed
-          const cushionRange = sumR * 1.08;
+          // Grok-to-grok pillow shock absorption: cushions only fast impacts (>0.65 u/s) so gentle bumps glide freely
+          const cushionRange = sumR * 1.05;
           if (dist < cushionRange) {
             const closing =
               (_tmpVel.x - other.prevVel.x) * nx +
               (_tmpVel.y - other.prevVel.y) * ny +
               (_tmpVel.z - other.prevVel.z) * nz;
-            if (closing > 0.04) {
+            if (closing > 0.65) {
               const overlap = 1 - dist / cushionRange;
-              const damp = Math.min(closing * 3.2, 4.5) * (0.35 + overlap * 0.65);
+              const excess = closing - 0.65;
+              const damp = Math.min(excess * 2.4, 3.6) * (0.35 + overlap * 0.65);
               absorbX -= nx * damp;
               absorbY -= ny * damp;
               absorbZ -= nz * damp;
