@@ -458,8 +458,8 @@ export function PlushieScene({
     const cursor = cursorRef.current;
     const reduceMotion = reducedMotionRef.current;
 
-    // 0. Smoothly transition dark mode factor (background + bot inner glow + dark backdrop aura)
-    const dmAlpha = reduceMotion ? 1 : 1 - Math.exp(-8.5 * dt);
+    // 0. Smoothly transition dark mode factor (ease brightness even under reduced motion)
+    const dmAlpha = 1 - Math.exp(-8.5 * dt);
     darkModeSmoothRef.current = THREE.MathUtils.lerp(
       darkModeSmoothRef.current,
       darkModeTargetRef.current,

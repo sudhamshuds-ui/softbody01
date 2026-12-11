@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { Slider } from '@base-ui/react/slider';
 import NumberFlow from '@number-flow/react';
@@ -80,6 +80,28 @@ export function FloatingDock({
   onResetConfig,
 }: FloatingDockProps) {
   const [tunerOpen, setTunerOpen] = useState(false);
+  const [resetConfirmed, setResetConfirmed] = useState(false);
+  const resetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleResetClick = useCallback(() => {
+    onResetConfig();
+    setResetConfirmed(true);
+    if (resetTimerRef.current !== null) {
+      window.clearTimeout(resetTimerRef.current);
+    }
+    resetTimerRef.current = window.setTimeout(() => {
+      setResetConfirmed(false);
+      resetTimerRef.current = null;
+    }, 900);
+  }, [onResetConfig]);
 
   const isFull = count >= maxCount;
   const isEmpty = count === 0;
@@ -228,9 +250,22 @@ export function FloatingDock({
                       id="btn-reset-tuner"
                       type="button"
                       className="plushie-tuner-reset"
-                      onClick={onResetConfig}
+                      onClick={handleResetClick}
                     >
-                      Reset
+                      <span className="plushie-morph-stack">
+                        <span
+                          className={clsx('plushie-morph-item', !resetConfirmed && 'is-current')}
+                          aria-hidden={resetConfirmed}
+                        >
+                          Reset
+                        </span>
+                        <span
+                          className={clsx('plushie-morph-item', resetConfirmed && 'is-current')}
+                          aria-hidden={!resetConfirmed}
+                        >
+                          Done
+                        </span>
+                      </span>
                     </button>
                     <Popover.Close
                       id="btn-close-tuner"
@@ -274,7 +309,7 @@ export function FloatingDock({
           </Popover.Portal>
         </Popover.Root>
 
-        {/* Dark / Light Mode Toggle */}
+        {/* Dark / Light Mode Toggle with rotational blur-masked icon morph */}
         <button
           id="btn-toggle-theme"
           type="button"
@@ -282,10 +317,15 @@ export function FloatingDock({
           onClick={onToggleDarkMode}
           aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
           aria-pressed={darkMode}
-          title={darkMode ? 'Light mode' : 'Dark mode'}
         >
           <span className="plushie-morph-stack" aria-hidden="true">
-            <span className={clsx('plushie-morph-item', !darkMode && 'is-current')}>
+            <span
+              className={clsx(
+                'plushie-morph-item',
+                'plushie-morph-icon',
+                !darkMode && 'is-current',
+              )}
+            >
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
                 <path
                   d="M12.9 10.2A5.5 5.5 0 0 1 5.8 3.1a5.5 5.5 0 1 0 7.1 7.1Z"
@@ -296,7 +336,13 @@ export function FloatingDock({
                 />
               </svg>
             </span>
-            <span className={clsx('plushie-morph-item', darkMode && 'is-current')}>
+            <span
+              className={clsx(
+                'plushie-morph-item',
+                'plushie-morph-icon',
+                darkMode && 'is-current',
+              )}
+            >
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
                 <circle cx="8" cy="8" r="2.8" stroke="currentColor" strokeWidth="1.45" />
                 <path

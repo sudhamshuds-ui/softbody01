@@ -13,6 +13,9 @@
   touch-action: none;
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   color: #1c1917;
+  transition:
+    background-color 220ms var(--plushie-ease-out),
+    color 220ms var(--plushie-ease-out);
 }
 
 .plushie-pit-canvas-wrap {
@@ -95,6 +98,7 @@
     rgba(246, 245, 242, 0) 74%
   );
   transform: translateY(-20px);
+  transition: border-color 220ms var(--plushie-ease-out);
 }
 
 .plushie-empty-text {
@@ -106,6 +110,7 @@
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: rgba(28, 25, 23, 0.44);
+  transition: color 220ms var(--plushie-ease-out);
 }
 
 .plushie-cue-touch {
@@ -122,33 +127,6 @@
   }
 }
 
-/* Whisper hint when pit is full (asymmetric: 220ms enter, 150ms exit) */
-.plushie-status-whisper {
-  position: absolute;
-  top: calc(22px + env(safe-area-inset-top, 0px));
-  left: 50%;
-  transform: translateX(-50%) translateY(-4px);
-  pointer-events: none;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  color: rgba(28, 25, 23, 0.44);
-  opacity: 0;
-  transition:
-    opacity 150ms var(--plushie-ease-out),
-    transform 150ms var(--plushie-ease-out);
-}
-
-.plushie-status-whisper.is-visible {
-  opacity: 1;
-  transform: translateX(-50%) translateY(0);
-  transition:
-    opacity 220ms var(--plushie-ease-out),
-    transform 220ms var(--plushie-ease-out);
-}
-
 /* Floating dock anchor */
 .plushie-dock-anchor {
   position: absolute;
@@ -162,7 +140,7 @@
   max-width: calc(100vw - 24px);
 }
 
-/* Main Floating Dock (Apple translucent material with bright top specular edge) */
+/* Main Floating Dock (Apple translucent material, synced with 3D theme ease) */
 .plushie-dock {
   display: flex;
   align-items: center;
@@ -177,6 +155,10 @@
     0 12px 32px rgba(28, 25, 23, 0.07),
     0 2px 6px rgba(28, 25, 23, 0.04),
     inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  transition:
+    background-color 220ms var(--plushie-ease-out),
+    border-color 220ms var(--plushie-ease-out),
+    box-shadow 220ms var(--plushie-ease-out);
 }
 
 .plushie-dock-divider {
@@ -185,9 +167,10 @@
   background: rgba(28, 25, 23, 0.09);
   margin: 0 2px;
   flex-shrink: 0;
+  transition: background-color 220ms var(--plushie-ease-out);
 }
 
-/* Zero-layout-shift blur-masked label crossfade */
+/* Zero-layout-shift blur-masked label & icon crossfade */
 .plushie-morph-stack {
   display: inline-grid;
   align-items: center;
@@ -211,6 +194,21 @@
   transform: scale(1);
 }
 
+.plushie-morph-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: scale(0.88) rotate(-24deg);
+  transition:
+    opacity 180ms var(--plushie-ease-out),
+    filter 180ms var(--plushie-ease-out),
+    transform 180ms var(--plushie-ease-out);
+}
+
+.plushie-morph-icon.is-current {
+  transform: scale(1) rotate(0deg);
+}
+
 /* FILL / FULL Counter */
 .plushie-counter {
   position: relative;
@@ -230,13 +228,27 @@
   background: rgba(28, 25, 23, 0.06);
   color: #57534e;
   transition:
-    background-color 180ms var(--plushie-ease-out),
-    color 180ms var(--plushie-ease-out);
+    background-color 200ms var(--plushie-ease-out),
+    color 200ms var(--plushie-ease-out),
+    transform 180ms var(--plushie-ease-out);
 }
 
 .plushie-counter.is-full .plushie-counter-badge {
   background: #1c1917;
   color: #f6f5f2;
+  animation: plushie-badge-arrive 240ms var(--plushie-ease-out);
+}
+
+@keyframes plushie-badge-arrive {
+  0% {
+    transform: scale(0.94);
+  }
+  55% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 .plushie-counter-nums {
@@ -247,6 +259,7 @@
   font-variant-numeric: tabular-nums;
   color: #1c1917;
   letter-spacing: -0.02em;
+  transition: color 220ms var(--plushie-ease-out);
 }
 
 .plushie-counter-sep {
@@ -263,6 +276,7 @@
   border-radius: 999px;
   background: rgba(28, 25, 23, 0.08);
   overflow: hidden;
+  transition: background-color 220ms var(--plushie-ease-out);
 }
 
 .plushie-counter-bar-fill {
@@ -272,7 +286,9 @@
   border-radius: 999px;
   background: #1c1917;
   transform-origin: left center;
-  transition: transform 180ms var(--plushie-ease-out);
+  transition:
+    transform 180ms var(--plushie-ease-out),
+    background-color 220ms var(--plushie-ease-out);
 }
 
 /* Dock Buttons (instant press feedback + touch-safe hover) */
@@ -533,7 +549,11 @@
   outline: none;
   transition:
     opacity 200ms var(--plushie-ease-out),
-    transform 200ms var(--plushie-ease-out);
+    transform 200ms var(--plushie-ease-out),
+    background-color 220ms var(--plushie-ease-out),
+    border-color 220ms var(--plushie-ease-out),
+    color 220ms var(--plushie-ease-out),
+    box-shadow 220ms var(--plushie-ease-out);
 }
 
 .plushie-tuner[data-starting-style] {
@@ -583,6 +603,8 @@
   padding: 4px 9px;
   border-radius: 999px;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
   transition:
     background-color 140ms var(--plushie-ease-out),
     color 140ms var(--plushie-ease-out),
@@ -610,6 +632,8 @@
   height: 24px;
   border-radius: 999px;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -749,10 +773,14 @@
   outline-offset: 2px;
 }
 
-/* Reduced motion: preserve centering (translateX(-50%)) & progress bar (scaleX), remove vestibular movement */
+/* Reduced motion: preserve layout transforms & progress bar (scaleX), remove vestibular movement */
 @media (prefers-reduced-motion: reduce) {
   .plushie-tap-ripple {
     display: none;
+  }
+
+  .plushie-counter.is-full .plushie-counter-badge {
+    animation: none;
   }
 
   .plushie-empty-cue,
@@ -761,17 +789,15 @@
     transition: opacity 140ms ease;
   }
 
-  .plushie-status-whisper,
-  .plushie-status-whisper.is-visible {
-    transform: translateX(-50%);
-    transition: opacity 140ms ease;
-  }
-
   .plushie-tuner,
   .plushie-tuner[data-starting-style],
   .plushie-tuner[data-ending-style] {
     transform: none;
-    transition: opacity 140ms ease;
+    transition:
+      opacity 140ms ease,
+      background-color 200ms ease,
+      border-color 200ms ease,
+      color 200ms ease;
   }
 
   .plushie-slider-row,
@@ -781,7 +807,9 @@
     transition-delay: 0ms !important;
   }
 
-  .plushie-morph-item {
+  .plushie-morph-item,
+  .plushie-morph-icon,
+  .plushie-morph-icon.is-current {
     filter: none;
     transform: none;
     transition: opacity 120ms ease;
@@ -801,11 +829,18 @@
   }
 }
 
-/* Reduced transparency & high contrast (Apple Design §14) */
+/* Reduced transparency & high contrast (Apple Design §14, light + dark parity) */
 @media (prefers-reduced-transparency: reduce) {
   .plushie-dock,
   .plushie-tuner {
     background: #ffffff;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .plushie-pit-root[data-theme='dark'] .plushie-dock,
+  .plushie-tuner[data-theme='dark'] {
+    background: #161822;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -825,10 +860,27 @@
   }
 
   .plushie-empty-text,
-  .plushie-status-whisper,
   .plushie-tuner-group-label,
   .plushie-slider-val {
     color: #1c1917;
+  }
+
+  .plushie-pit-root[data-theme='dark'] .plushie-dock,
+  .plushie-tuner[data-theme='dark'] {
+    background: #090a10;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: 1.5px solid #f4f4f6;
+  }
+
+  .plushie-pit-root[data-theme='dark'] .plushie-dock-divider {
+    background: rgba(244, 244, 246, 0.4);
+  }
+
+  .plushie-pit-root[data-theme='dark'] .plushie-empty-text,
+  .plushie-tuner[data-theme='dark'] .plushie-tuner-group-label,
+  .plushie-tuner[data-theme='dark'] .plushie-slider-val {
+    color: #f4f4f6;
   }
 }
 
