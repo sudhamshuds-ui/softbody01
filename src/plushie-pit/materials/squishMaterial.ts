@@ -51,11 +51,12 @@ uniform int uNeighborCount;
 uniform float uSquishBevel;
 uniform vec4 uLocalNeighbors[${MAX_SQUISH_NEIGHBORS}];
 
-vec4 evalSquish(vec3 pos, vec3 nrm) {
+vec4 evalSquish(vec3 pos, vec3 nrm, out vec3 outNormal) {
   vec3 p = pos;
+  vec3 smoothN = nrm;
   float totalSquish = 0.0;
 
-  // 1. Neighbor seam flattening with smooth C1 pillow bevel & plump sideways cushion bulge
+  // 1. Neighbor seam flattening with smooth C1 pillow bevel, sideways cushion bulge, & fused normal blend
   if (uNeighborSquish > 0.001) {
     float bevel = max(0.02, uSquishBevel);
     for (int i = 0; i < ${MAX_SQUISH_NEIGHBORS}; i++) {
@@ -68,7 +69,8 @@ vec4 evalSquish(vec3 pos, vec3 nrm) {
       if (excess > 0.0) {
         // Smooth C1 boundary fade so deformation is guaranteed 0.0 well before array cutoff (zero idle popping!)
         float entryFade = smoothstep(1.24, 1.02, planeDist);
-        float flatAmount = (excess * excess) / (excess + bevel);
+        float invDenom = 1.0 / (excess + bevel);
+        float flatAmount = (excess * excess) * invDenom;
         float squish = flatAmount * uNeighborSquish * entryFade;
         p -= nDir * squish;
 
@@ -78,6 +80,10 @@ vec4 evalSquish(vec3 pos, vec3 nrm) {
         if (perpLen > 0.0001) {
           p += (perp / perpLen) * (squish * 0.24);
         }
+
+        // Fused ultra-stable shading normal blend (eliminates second 10-neighbor loop)
+        float nW = clamp((excess * invDenom) * 0.20 * uNeighborSquish * entryFade, 0.0, 0.22);
+        smoothN = normalize(mix(smoothN, nDir, nW));
 
         totalSquish += clamp(squish / max(bevel * 1.4, 0.08), 0.0, 1.0);
       }
@@ -105,6 +111,7 @@ vec4 evalSquish(vec3 pos, vec3 nrm) {
     }
   }
 
+  outNormal = smoothN;
   return vec4(p, clamp(totalSquish, 0.0, 1.0));
 }
 `;
@@ -119,25 +126,10 @@ varying float vSquish;
 
 void main() {
   vec3 baseNormal = normalize(normal);
-  vec4 sq = evalSquish(position, baseNormal);
+  vec3 smoothN;
+  vec4 sq = evalSquish(position, baseNormal, smoothN);
   vec3 displaced = sq.xyz;
   vSquish = sq.w;
-
-  // Keep shading normals ultra-stable (only tiny soft blend on deep contact) to prevent any idle shimmer
-  vec3 smoothN = baseNormal;
-  if (uNeighborSquish > 0.001 && vSquish > 0.05) {
-    float bevel = max(0.02, uSquishBevel);
-    for (int i = 0; i < ${MAX_SQUISH_NEIGHBORS}; i++) {
-      if (i >= uNeighborCount) break;
-      vec4 nb = uLocalNeighbors[i];
-      float excess = dot(position, nb.xyz) - (nb.w - bevel);
-      if (excess > 0.0) {
-        float entryFade = smoothstep(1.22, 1.02, nb.w);
-        float w = clamp((excess / (excess + bevel)) * 0.20 * uNeighborSquish * entryFade, 0.0, 0.22);
-        smoothN = normalize(mix(smoothN, nb.xyz, w));
-      }
-    }
-  }
 
   vec4 worldPos = modelMatrix * vec4(displaced, 1.0);
   vWorldNormal = normalize(mat3(modelMatrix) * smoothN);
@@ -261,7 +253,8 @@ const EYE_RIGID_ANCHOR_INJECT = /* glsl */ `
   transformed.xy = uFaceAnchor.xy + relXY + uEyeGaze;
 
   vec3 anchorN = normalize(uFaceAnchor + vec3(0.0, 0.0, 0.0001));
-  vec4 anchorSq = evalSquish(uFaceAnchor, anchorN);
+  vec3 unusedAnchorN;
+  vec4 anchorSq = evalSquish(uFaceAnchor, anchorN, unusedAnchorN);
   vec3 rigidOffset = anchorSq.xyz - uFaceAnchor;
   float lift = anchorSq.w * 0.036;
   transformed += rigidOffset + anchorN * lift;

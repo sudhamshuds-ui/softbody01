@@ -1,4 +1,4 @@
-import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Component, memo, Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { useGLTF } from '@react-three/drei';
 import { BallCollider, RigidBody, type RapierRigidBody } from '@react-three/rapier';
@@ -286,7 +286,7 @@ function GlbPlushieMesh({
   );
 }
 
-export function PlushieBody({
+export const PlushieBody = memo(function PlushieBody({
   instance,
   definition,
   config,
@@ -441,4 +441,4 @@ export function PlushieBody({
       </group>
     </RigidBody>
   );
-}
+});

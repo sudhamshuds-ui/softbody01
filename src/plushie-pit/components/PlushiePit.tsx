@@ -212,6 +212,14 @@ export function PlushiePit({
     if (meta) meta.setAttribute('content', bg);
   }, [syncPageTheme, darkMode, backgroundColor]);
 
+  const canvasDpr = useMemo<[number, number]>(
+    () =>
+      typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
+        ? [1, 1.3]
+        : [1, 1.5],
+    [],
+  );
+
   return (
     <div
       ref={rootRef}
@@ -221,7 +229,7 @@ export function PlushiePit({
     >
       <div className="plushie-pit-canvas-wrap">
         <Canvas
-          dpr={[1, 1.5]}
+          dpr={canvasDpr}
           camera={{ position: [0, -0.32, 12.6], fov: 34, near: 0.1, far: 50 }}
           gl={{
             antialias: true,

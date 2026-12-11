@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { Slider } from '@base-ui/react/slider';
 import NumberFlow from '@number-flow/react';
@@ -67,7 +67,7 @@ function TunerSliderRow({
   );
 }
 
-export function FloatingDock({
+export const FloatingDock = memo(function FloatingDock({
   count,
   maxCount,
   autoFilling,
@@ -359,4 +359,4 @@ export function FloatingDock({
       </nav>
     </div>
   );
-}
+});

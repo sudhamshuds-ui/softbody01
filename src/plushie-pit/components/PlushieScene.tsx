@@ -75,6 +75,7 @@ const _neighborScratch = Array.from({ length: MAX_SQUISH_NEIGHBORS }, () => ({
   distSq: Infinity,
   index: -1,
 }));
+const _handlesScratch: PlushieRuntimeHandle[] = [];
 
 const DRAG_THRESHOLD_WORLD = 0.14;
 
@@ -523,8 +524,9 @@ export function PlushieScene({
     );
     cursor.pokePulse = Math.max(0, cursor.pokePulse - dt * 3.8);
 
-    // 2. Snapshot live handles once per frame
-    const handles: PlushieRuntimeHandle[] = [];
+    // 2. Snapshot live handles once per frame (reusing module scratch array — zero GC)
+    _handlesScratch.length = 0;
+    const handles = _handlesScratch;
     handlesRef.current.forEach((h) => {
       try {
         const t = h.body.translation();
