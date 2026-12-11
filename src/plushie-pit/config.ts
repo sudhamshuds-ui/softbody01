@@ -99,11 +99,11 @@ export const TUNER_FIELDS: TunerField[] = [
   },
   {
     key: 'jellyOpacity',
-    label: 'Jelly Translucency',
+    label: 'Soft Rim Glow',
     group: 'squish',
     min: 0.7,
     max: 1.0,
     step: 0.01,
-    format: (v) => `${Math.round(v * 100)}%`,
+    format: (v) => `${Math.round((1.0 - v) * 333)}%`,
   },
 ];

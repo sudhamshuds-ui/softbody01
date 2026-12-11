@@ -158,7 +158,6 @@ export function PlushiePit({
       <div className="plushie-pit-canvas-wrap">
         <Canvas
           dpr={[1, 1.5]}
-          shadows
           camera={{ position: [0, -0.32, 12.6], fov: 34, near: 0.1, far: 50 }}
           gl={{
             antialias: true,

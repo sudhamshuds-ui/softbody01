@@ -4,10 +4,9 @@ import { useGLTF } from '@react-three/drei';
 import { BallCollider, RigidBody, type RapierRigidBody } from '@react-three/rapier';
 import { getSuperellipsoidGeometry } from '../geometry/superellipsoid';
 import {
-  createSquishMaterial,
+  createRigidEyeMaterial,
   createSquishUniforms,
-  patchMaterialWithSquish,
-  type SquishPhysicalMaterial,
+  createToonSquishMaterial,
   type SquishUniforms,
 } from '../materials/squishMaterial';
 import type {
@@ -33,8 +32,6 @@ export interface PlushieRuntimeHandle {
   body: RapierRigidBody;
   visualGroup: THREE.Group;
   squishUniforms: SquishUniforms;
-  /** Translucent materials whose opacity should respond to the Jelly Translucency slider. */
-  translucentMaterials: THREE.Material[];
   /** Scale factor between visualGroup space and mesh vertex space (visualRadius for unit-radius GLBs, 1.0 for procedural). */
   meshScale: number;
   visualRadius: number;
@@ -42,10 +39,12 @@ export interface PlushieRuntimeHandle {
   /** Reactive 3D expression rig populated when GLB mounts (mutable ref container). */
   expressionRigRef: { current: ExpressionRig | null };
   currentExpr: GrokExpression;
+  /** Ambient resting expression cycled gently while peacefully floating. */
+  idleExpr: GrokExpression;
+  nextIdleMoodAt: number;
   exprHoldUntil: number;
   nextBlinkAt: number;
   blinkStart: number;
-  stillSeconds: number;
   /** Reusable per-plushie scratch state (zero GC pressure in useFrame). */
   worldPos: THREE.Vector3;
   worldQuat: THREE.Quaternion;
@@ -64,24 +63,28 @@ interface PlushieBodyProps {
   unregisterHandle: (id: number) => void;
 }
 
+function pickInitialIdleMood(id: number): GrokExpression {
+  // Varied joyful baseline when bots float around peacefully:
+  // ~55% classic blinking pills, ~18% cozy sleepy, ~17% wide curious, ~10% cheeky squish
+  const r = ((id * 37 + 13) % 100) / 100;
+  if (r < 0.55) return 'neutral';
+  if (r < 0.73) return 'sleepy';
+  if (r < 0.90) return 'surprised';
+  return 'squish';
+}
+
 function GlbPlushieMesh({
   source,
   preset,
   squishUniforms,
-  fallbackMaterial,
-  globalOpacity,
   meshScale,
   expressionRigRef,
-  translucentMaterialsRef,
 }: {
   source: GlbModelSource;
   preset: PlushieMaterialPreset;
   squishUniforms: SquishUniforms;
-  fallbackMaterial: SquishPhysicalMaterial | null;
-  globalOpacity: number;
   meshScale: number;
   expressionRigRef: { current: ExpressionRig | null };
-  translucentMaterialsRef: { current: THREE.Material[] };
 }) {
   const gltf = useGLTF(source.url);
 
@@ -90,21 +93,25 @@ function GlbPlushieMesh({
       ? gltf.scene.getObjectByName(source.nodeName)?.clone(true) ?? gltf.scene.clone(true)
       : gltf.scene.clone(true);
 
-    const preserve = source.preserveMaterials !== false;
-    const clonedMaterials: THREE.Material[] = [];
-    const translucentMaterials: THREE.Material[] = [];
+    const bodyMaterial = createToonSquishMaterial(preset, squishUniforms);
+    const eyeMaterial = createRigidEyeMaterial(
+      preset.eyeColor ?? '#fffef9',
+      squishUniforms,
+    );
     const rig: ExpressionRig = { blinkIndex: -1 };
+    const anchorCenter = new THREE.Vector3(0, 0.05, 0.94);
 
     root.traverse((child) => {
       if (!(child as THREE.Mesh).isMesh) return;
       const mesh = child as THREE.Mesh;
       const lowerName = mesh.name.toLowerCase();
-
       const isEye = lowerName.includes('eyes_');
-      mesh.castShadow = !isEye;
-      mesh.receiveShadow = true;
 
-      // Wire reactive 3D expression meshes by Blender name convention
+      // Disable shadow-map casting/receiving on squishy meshes to eliminate black
+      // self-shadowing glitches where vertex squish displaces behind un-squished depth
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+
       if (lowerName.includes('eyes_neutral')) {
         rig.neutral = mesh;
         const dict = mesh.morphTargetDictionary;
@@ -113,7 +120,12 @@ function GlbPlushieMesh({
         } else if (mesh.morphTargetInfluences && mesh.morphTargetInfluences.length > 0) {
           rig.blinkIndex = 0;
         }
-        // Start with neutral hidden briefly if surprised pop-in activates on frame 1
+        // Compute exact face center anchor in mesh-local space so all eye meshes
+        // ride the squishing body rigidly without inflating or distorting like cloth!
+        mesh.geometry.computeBoundingBox();
+        if (mesh.geometry.boundingBox) {
+          mesh.geometry.boundingBox.getCenter(anchorCenter);
+        }
         mesh.visible = true;
       } else if (lowerName.includes('eyes_squish')) {
         rig.squish = mesh;
@@ -129,54 +141,22 @@ function GlbPlushieMesh({
         mesh.visible = false;
       }
 
-      if (preserve && mesh.material) {
-        const applyMaterial = (srcMat: THREE.Material): THREE.Material => {
-          const isTranslucent = !isEye && Boolean(source.translucent);
-          const std = srcMat as THREE.MeshStandardMaterial;
-          const isMetallic = typeof std.metalness === 'number' && std.metalness > 0.7;
-          const applyJellyGlow =
-            !isEye && !isMetallic && (preset.fresnelStrength ?? 0) > 0.01;
-
-          const patched = patchMaterialWithSquish(srcMat, squishUniforms, {
-            applyJellyGlow,
-            translucent: isTranslucent,
-            baseOpacity: preset.opacity ?? 0.9,
-            globalOpacity,
-          });
-          clonedMaterials.push(patched);
-          if (isTranslucent) {
-            translucentMaterials.push(patched);
-          }
-          return patched;
-        };
-
-        if (Array.isArray(mesh.material)) {
-          mesh.material = mesh.material.map(applyMaterial);
-        } else {
-          mesh.material = applyMaterial(mesh.material);
-        }
-      } else if (fallbackMaterial) {
-        mesh.material = fallbackMaterial;
-      }
+      mesh.material = isEye ? eyeMaterial : bodyMaterial;
     });
 
-    return { root, clonedMaterials, translucentMaterials, rig };
-    // Recreate only when gltf scene or definition identity changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gltf.scene, source, preset, squishUniforms, fallbackMaterial]);
+    squishUniforms.uFaceAnchor.value.copy(anchorCenter);
 
-  // Publish rig & translucent material list into runtime handle refs, and dispose cloned materials on unmount
+    return { root, bodyMaterial, eyeMaterial, rig };
+  }, [gltf.scene, source.nodeName, preset, squishUniforms]);
+
   useEffect(() => {
     expressionRigRef.current = built.rig;
-    translucentMaterialsRef.current = built.translucentMaterials;
     return () => {
       expressionRigRef.current = null;
-      translucentMaterialsRef.current = [];
-      for (const m of built.clonedMaterials) {
-        m.dispose();
-      }
+      built.bodyMaterial.dispose();
+      built.eyeMaterial.dispose();
     };
-  }, [built, expressionRigRef, translucentMaterialsRef]);
+  }, [built, expressionRigRef]);
 
   return (
     <primitive
@@ -197,13 +177,9 @@ export function PlushieBody({
   const bodyRef = useRef<RapierRigidBody | null>(null);
   const visualGroupRef = useRef<THREE.Group | null>(null);
   const expressionRigRef = useRef<ExpressionRig | null>(null);
-  const translucentMaterialsRef = useRef<THREE.Material[]>([]);
 
   const visualRadius = definition.baseRadius * instance.scaleJitter;
   const colliderRadius = visualRadius * definition.colliderRatio;
-
-  const isPreservedGlb =
-    definition.source.type === 'glb' && definition.source.preserveMaterials !== false;
 
   const meshScale =
     definition.source.type === 'glb'
@@ -217,25 +193,19 @@ export function PlushieBody({
     return null;
   }, [definition.source, visualRadius]);
 
-  const proceduralMaterial = useMemo(() => {
-    if (isPreservedGlb) return null;
-    return createSquishMaterial(definition.material, config.jellyOpacity);
-    // Recreate only if definition changes; opacity updates live via PlushieScene
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [definition, isPreservedGlb]);
+  const squishUniforms = useMemo(
+    () => createSquishUniforms(definition.material),
+    [definition.material],
+  );
 
-  const squishUniforms = useMemo(() => {
-    if (proceduralMaterial) {
-      return proceduralMaterial.userData.squishUniforms;
-    }
-    return createSquishUniforms(definition.material);
-  }, [proceduralMaterial, definition.material]);
+  const proceduralMaterial = useMemo(() => {
+    if (definition.source.type !== 'superellipsoid') return null;
+    return createToonSquishMaterial(definition.material, squishUniforms);
+  }, [definition.source.type, definition.material, squishUniforms]);
 
   useEffect(() => {
     if (!proceduralMaterial) return;
-    translucentMaterialsRef.current = [proceduralMaterial];
     return () => {
-      translucentMaterialsRef.current = [];
       proceduralMaterial.dispose();
     };
   }, [proceduralMaterial]);
@@ -247,23 +217,22 @@ export function PlushieBody({
     if (!body || !visualGroup) return;
 
     const nowSec = performance.now() * 0.001;
+    const initialIdle = pickInitialIdleMood(instance.id);
     const handle: PlushieRuntimeHandle = {
       id: instance.id,
       body,
       visualGroup,
       squishUniforms,
-      get translucentMaterials() {
-        return translucentMaterialsRef.current;
-      },
       meshScale,
       visualRadius,
       spawnedAt: instance.spawnedAt,
       expressionRigRef,
-      currentExpr: 'neutral',
+      currentExpr: initialIdle,
+      idleExpr: initialIdle,
+      nextIdleMoodAt: nowSec + 4.5 + ((instance.id * 2.13) % 6.0),
       exprHoldUntil: 0,
-      nextBlinkAt: nowSec + 1.4 + ((instance.id * 1.37) % 3.8),
+      nextBlinkAt: nowSec + 1.2 + ((instance.id * 1.37) % 3.8),
       blinkStart: -1,
-      stillSeconds: 0,
       worldPos: new THREE.Vector3(...instance.spawnPosition),
       worldQuat: new THREE.Quaternion(),
       invQuat: new THREE.Quaternion(),
@@ -318,23 +287,15 @@ export function PlushieBody({
       />
       <group ref={visualGroupRef} scale={0.01}>
         {definition.source.type === 'superellipsoid' && geometry && proceduralMaterial ? (
-          <mesh
-            geometry={geometry}
-            material={proceduralMaterial}
-            castShadow
-            receiveShadow
-          />
+          <mesh geometry={geometry} material={proceduralMaterial} />
         ) : definition.source.type === 'glb' ? (
           <Suspense fallback={null}>
             <GlbPlushieMesh
               source={definition.source}
               preset={definition.material}
               squishUniforms={squishUniforms}
-              fallbackMaterial={proceduralMaterial}
-              globalOpacity={config.jellyOpacity}
               meshScale={meshScale}
               expressionRigRef={expressionRigRef}
-              translucentMaterialsRef={translucentMaterialsRef}
             />
           </Suspense>
         ) : null}

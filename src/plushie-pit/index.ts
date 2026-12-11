@@ -14,9 +14,10 @@ export {
 } from './registry';
 export { getSuperellipsoidGeometry } from './geometry/superellipsoid';
 export {
+  createRigidEyeMaterial,
   createSquishMaterial,
   createSquishUniforms,
-  patchMaterialWithSquish,
+  createToonSquishMaterial,
 } from './materials/squishMaterial';
 export type {
   ContainerDimensions,
@@ -29,4 +30,5 @@ export type {
   PlushieMaterialPreset,
   PlushiePitProps,
   SuperellipsoidShape,
+  ToonGradientPalette,
 } from './types';

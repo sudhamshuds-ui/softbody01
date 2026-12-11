@@ -56,18 +56,31 @@ export interface GlbModelSource {
 export type PlushieGeometrySource = SuperellipsoidShape | GlbModelSource;
 
 /**
- * Material preset for lightweight glossy translucent jelly (no transmission FBO).
+ * Vibrant luminous matte-toon gradient palette (zero harsh specular highlights).
+ */
+export interface ToonGradientPalette {
+  top: string;
+  mid: string;
+  bottom: string;
+  shadow: string;
+  rim: string;
+}
+
+/**
+ * Material preset for Grok Bot toon-gradient bodies and eyes.
  */
 export interface PlushieMaterialPreset {
   color: string;
   subsurfaceColor: string;
+  /** Optional multi-stop luminous matte-toon gradient palette. */
+  toonGradient?: ToonGradientPalette;
   opacity?: number;
   roughness?: number;
   clearcoat?: number;
   clearcoatRoughness?: number;
   sheenColor?: string;
   fresnelStrength?: number;
-  /** Optional cute vertical pill eyes matching the character plushie aesthetic. */
+  /** Eye color for crisp 3D expression meshes (default '#fffef9'). */
   eyeColor?: string;
 }
 

@@ -18,8 +18,11 @@ export interface SquishUniforms {
    * - planeDist = signed distance to the contact seam plane along n
    */
   uLocalNeighbors: { value: THREE.Vector4[] };
+  /** Rigid face anchor point in mesh-local space so eyes ride the body without cloth warping. */
+  uFaceAnchor: { value: THREE.Vector3 };
   uSubsurfaceColor: { value: THREE.Color };
   uFresnelStrength: { value: number };
+  uOpacity: { value: number };
 }
 
 export interface SquishPhysicalMaterial extends THREE.MeshPhysicalMaterial {
@@ -30,8 +33,12 @@ export interface SquishPhysicalMaterial extends THREE.MeshPhysicalMaterial {
   };
 }
 
-const VERTEX_COMMON_INJECT = /* glsl */ `
-#include <common>
+/**
+ * Shared GLSL helper that computes smooth neighbor seam flattening & cursor dimple
+ * displacement at any mesh-local point `pos` with outward unit normal `nrm`.
+ * Returns vec4(displacedPosition.xyz, squishAmount01).
+ */
+const SQUISH_EVAL_GLSL = /* glsl */ `
 uniform vec3 uLocalCursorPos;
 uniform float uCursorActive;
 uniform float uCursorRadius;
@@ -40,121 +47,175 @@ uniform float uNeighborSquish;
 uniform int uNeighborCount;
 uniform float uSquishBevel;
 uniform vec4 uLocalNeighbors[${MAX_SQUISH_NEIGHBORS}];
-`;
 
-/**
- * Bend objectNormal smoothly for neighbor contact seams and cursor indentation.
- * Runs right after morphnormal_vertex so morphed meshes stay aligned.
- */
-const VERTEX_SQUISH_NORMAL_INJECT = /* glsl */ `
-#include <morphnormal_vertex>
-{
-  vec3 sqNormalPos = vec3(position);
+vec4 evalSquish(vec3 pos, vec3 nrm) {
+  vec3 p = pos;
+  float totalSquish = 0.0;
+
+  // 1. Neighbor seam flattening with smooth C1 pillow bevel & gentle volume-preserving bulge
   if (uNeighborSquish > 0.001) {
+    float bevel = max(0.02, uSquishBevel);
     for (int i = 0; i < ${MAX_SQUISH_NEIGHBORS}; i++) {
       if (i >= uNeighborCount) break;
       vec4 nb = uLocalNeighbors[i];
       vec3 nDir = nb.xyz;
       float planeDist = nb.w;
-      float proj = dot(sqNormalPos, nDir);
-      float bevel = max(0.01, uSquishBevel);
+      float proj = dot(p, nDir);
       float excess = proj - (planeDist - bevel);
       if (excess > 0.0) {
         float flatAmount = (excess * excess) / (excess + bevel);
         float squish = flatAmount * uNeighborSquish;
-        sqNormalPos -= nDir * squish;
-        float seamBlend = clamp((squish / max(bevel, 0.05)) * 0.24, 0.0, 0.62);
-        objectNormal = normalize(mix(objectNormal, nDir, seamBlend));
-      }
-    }
-  }
-  if (uCursorActive > 0.001 && uCursorIndent > 0.001) {
-    vec3 toVert = sqNormalPos - uLocalCursorPos;
-    float dist = length(toVert);
-    if (dist < uCursorRadius) {
-      float t = 1.0 - dist / uCursorRadius;
-      float falloff = t * t * (3.0 - 2.0 * t);
-      vec3 awayDir = dist > 0.0001 ? (toVert / dist) : -objectNormal;
-      float facing = smoothstep(-0.3, 0.5, dot(objectNormal, -awayDir));
-      float depth = falloff * uCursorIndent * uCursorActive * facing;
-      float normBend = clamp((depth / max(uCursorRadius, 0.1)) * 2.8, 0.0, 0.9);
-      objectNormal = normalize(objectNormal - awayDir * normBend);
-    }
-  }
-}
-`;
+        p -= nDir * squish;
 
-/**
- * Displace transformed position AFTER morphtarget_vertex so Blink shape keys
- * evaluate first and then squish in 100% mathematical lockstep with the body!
- */
-const VERTEX_SQUISH_POS_INJECT = /* glsl */ `
-#include <morphtarget_vertex>
-{
-  vec3 sqN = normalize(objectNormal);
-  // 1. Neighbor seam flattening with smooth C1 pillow bevel & volume-preserving rim bulge
-  if (uNeighborSquish > 0.001) {
-    for (int i = 0; i < ${MAX_SQUISH_NEIGHBORS}; i++) {
-      if (i >= uNeighborCount) break;
-      vec4 nb = uLocalNeighbors[i];
-      vec3 nDir = nb.xyz;
-      float planeDist = nb.w;
-      float proj = dot(transformed, nDir);
-      float bevel = max(0.01, uSquishBevel);
-      float excess = proj - (planeDist - bevel);
-      if (excess > 0.0) {
-        float flatAmount = (excess * excess) / (excess + bevel);
-        float squish = flatAmount * uNeighborSquish;
-        transformed -= nDir * squish;
-
-        // Subtle perpendicular cushion bulge to preserve plushie volume
-        vec3 perp = transformed - nDir * dot(transformed, nDir);
+        // Subtle perpendicular cushion bulge to preserve volume
+        vec3 perp = p - nDir * dot(p, nDir);
         float perpLen = length(perp);
         if (perpLen > 0.0001) {
-          transformed += (perp / perpLen) * (squish * 0.16);
+          p += (perp / perpLen) * (squish * 0.14);
         }
+
+        totalSquish += clamp(squish / max(bevel * 1.4, 0.08), 0.0, 1.0);
       }
     }
   }
 
-  // 2. Cursor indentation dimple with smooth Gaussian-like falloff & rim bulge
+  // 2. Cursor indentation dimple with smooth Gaussian-like falloff & soft rim swell
   if (uCursorActive > 0.001 && uCursorIndent > 0.001) {
-    vec3 toVert = transformed - uLocalCursorPos;
+    vec3 toVert = p - uLocalCursorPos;
     float dist = length(toVert);
     if (dist < uCursorRadius) {
       float t = 1.0 - dist / uCursorRadius;
       float falloff = t * t * (3.0 - 2.0 * t);
-      vec3 awayDir = dist > 0.0001 ? (toVert / dist) : -sqN;
-      float facing = smoothstep(-0.3, 0.5, dot(sqN, -awayDir));
+      vec3 awayDir = dist > 0.0001 ? (toVert / dist) : -nrm;
+      float facing = smoothstep(-0.25, 0.5, dot(nrm, -awayDir));
       float depth = falloff * uCursorIndent * uCursorActive * facing;
 
-      vec3 indentDir = normalize(mix(-sqN, awayDir, 0.48));
-      transformed += indentDir * depth;
+      vec3 indentDir = normalize(mix(-nrm, awayDir, 0.42));
+      p += indentDir * depth;
 
-      // Subtle rim swell around the pressed dimple
-      float rim = sin(t * 3.14159265) * (1.0 - t) * uCursorIndent * 0.14 * uCursorActive;
-      transformed += sqN * rim;
+      // Gentle rim swell around the pressed dimple
+      float rim = sin(t * 3.14159265) * (1.0 - t) * uCursorIndent * 0.12 * uCursorActive;
+      p += nrm * rim;
+
+      totalSquish += clamp(depth / max(uCursorRadius * 0.28, 0.08), 0.0, 1.0);
     }
   }
+
+  return vec4(p, clamp(totalSquish, 0.0, 1.0));
 }
 `;
 
-const FRAGMENT_COMMON_INJECT = /* glsl */ `
-#include <common>
-uniform vec3 uSubsurfaceColor;
-uniform float uFresnelStrength;
+const TOON_BODY_VERTEX_SHADER = /* glsl */ `
+${SQUISH_EVAL_GLSL}
+
+varying vec3 vWorldNormal;
+varying vec3 vViewDir;
+varying float vLocalY;
+varying float vSquish;
+
+void main() {
+  vec3 baseNormal = normalize(normal);
+  vec4 sq = evalSquish(position, baseNormal);
+  vec3 displaced = sq.xyz;
+  vSquish = sq.w;
+
+  // Gently soften normal near contact seams without ever inverting or creating dark artifacts
+  vec3 smoothN = baseNormal;
+  if (uNeighborSquish > 0.001 && vSquish > 0.001) {
+    float bevel = max(0.02, uSquishBevel);
+    for (int i = 0; i < ${MAX_SQUISH_NEIGHBORS}; i++) {
+      if (i >= uNeighborCount) break;
+      vec4 nb = uLocalNeighbors[i];
+      float excess = dot(position, nb.xyz) - (nb.w - bevel);
+      if (excess > 0.0) {
+        float w = clamp((excess / (excess + bevel)) * 0.35 * uNeighborSquish, 0.0, 0.38);
+        smoothN = normalize(mix(smoothN, nb.xyz, w));
+      }
+    }
+  }
+
+  vec4 worldPos = modelMatrix * vec4(displaced, 1.0);
+  vWorldNormal = normalize(mat3(modelMatrix) * smoothN);
+  vViewDir = normalize(cameraPosition - worldPos.xyz);
+  vLocalY = clamp(position.y, -1.0, 1.0);
+
+  gl_Position = projectionMatrix * viewMatrix * worldPos;
+}
 `;
 
-const FRAGMENT_EMISSIVE_INJECT = /* glsl */ `
-#include <emissivemap_fragment>
-{
-  // Lightweight translucent jelly inner glow + Fresnel rim (zero transmission FBO pass)
-  vec3 jellyN = normalize(vNormal);
-  vec3 jellyV = normalize(vViewPosition);
-  float ndotv = clamp(abs(dot(jellyN, jellyV)), 0.0, 1.0);
+const TOON_BODY_FRAGMENT_SHADER = /* glsl */ `
+uniform vec3 uColorTop;
+uniform vec3 uColorMid;
+uniform vec3 uColorBottom;
+uniform vec3 uShadowColor;
+uniform vec3 uRimColor;
+uniform float uFresnelStrength;
+uniform float uOpacity;
+
+varying vec3 vWorldNormal;
+varying vec3 vViewDir;
+varying float vLocalY;
+varying float vSquish;
+
+void main() {
+  vec3 N = normalize(vWorldNormal);
+  vec3 V = normalize(vViewDir);
+
+  // 1. Bright 3-stop luminous gradient (blends world-up & local-up so colors stay lush as bots tumble)
+  float gradUp = clamp(mix(vLocalY * 0.5 + 0.5, N.y * 0.5 + 0.5, 0.52), 0.0, 1.0);
+  vec3 gradColor = gradUp < 0.52
+    ? mix(uColorBottom, uColorMid, smoothstep(0.0, 0.52, gradUp))
+    : mix(uColorMid, uColorTop, smoothstep(0.48, 1.0, gradUp));
+
+  // 2. Soft matte-toon lighting ramp (ZERO specular highlights, ZERO muddy/black shadows!)
+  vec3 keyDir = normalize(vec3(0.32, 0.72, 0.68));
+  float ndotl = dot(N, keyDir) * 0.5 + 0.5;
+
+  // Stylized soft-stepped cel/vinyl shading bands with silky transitions
+  float shadowMask = 1.0 - smoothstep(0.18, 0.52, ndotl);
+  float litBoost = smoothstep(0.58, 0.94, ndotl);
+
+  vec3 shaded = mix(gradColor, uShadowColor, shadowMask * 0.44);
+  shaded = mix(shaded, uColorTop * 1.06, litBoost * 0.22);
+
+  // 3. Soft warm/colored crease blush where bots squish together or press on hover (replaces harsh dark shadows!)
+  shaded = mix(shaded, uShadowColor, vSquish * 0.22);
+
+  // 4. Luminous velvety vinyl Fresnel rim glow (soft inner glow like glowing soft-vinyl toys)
+  float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
   float fresnel = pow(1.0 - ndotv, 2.35);
-  float coreGlow = 0.065 + (1.0 - ndotv) * 0.06;
-  totalEmissiveRadiance += uSubsurfaceColor * (coreGlow + fresnel * uFresnelStrength);
+  float rimAmt = clamp(fresnel * uFresnelStrength, 0.0, 0.55);
+  shaded = mix(shaded, uRimColor, rimAmt);
+
+  // Subtle warm ambient lift so shadows never look dull
+  shaded += uColorMid * 0.05;
+
+  gl_FragColor = vec4(shaded, uOpacity);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+const EYE_COMMON_INJECT = /* glsl */ `
+#include <common>
+uniform vec3 uFaceAnchor;
+${SQUISH_EVAL_GLSL}
+`;
+
+/**
+ * Translates the entire eye mesh rigidly by the body's squish offset at uFaceAnchor.
+ * Keeps every eye 100% crisp, un-inflated, and un-warped while riding the body surface
+ * (and preserving the Blink morph target!).
+ */
+const EYE_RIGID_ANCHOR_INJECT = /* glsl */ `
+#include <morphtarget_vertex>
+{
+  vec3 anchorN = normalize(uFaceAnchor + vec3(0.0, 0.0, 0.0001));
+  vec4 anchorSq = evalSquish(uFaceAnchor, anchorN);
+  vec3 rigidOffset = anchorSq.xyz - uFaceAnchor;
+  // Tiny forward cushion lift when squished so crisp rigid eyes never clip into curved lips
+  float lift = anchorSq.w * 0.022;
+  transformed += rigidOffset + anchorN * lift;
 }
 `;
 
@@ -176,127 +237,88 @@ export function createSquishUniforms(preset: PlushieMaterialPreset): SquishUnifo
     uNeighborCount: { value: 0 },
     uSquishBevel: { value: 0.095 },
     uLocalNeighbors: { value: neighbors },
+    uFaceAnchor: { value: new THREE.Vector3(0, 0.05, 0.94) },
     uSubsurfaceColor: { value: new THREE.Color(preset.subsurfaceColor) },
-    uFresnelStrength: { value: preset.fresnelStrength ?? 0.32 },
+    uFresnelStrength: { value: preset.fresnelStrength ?? 0.36 },
+    uOpacity: { value: preset.opacity ?? 1.0 },
   };
-}
-
-export interface PatchSquishOptions {
-  /** Inject subsurface inner glow + Fresnel rim in fragment shader (great for jelly/silicone/vinyl). */
-  applyJellyGlow?: boolean;
-  /** Allow the Jelly Translucency slider to modulate this material's opacity. */
-  translucent?: boolean;
-  baseOpacity?: number;
-  globalOpacity?: number;
 }
 
 /**
- * Clones an authored GLB PBR material (preserving its albedo/normal/roughness maps,
- * metalness, clearcoat, sheen, and emissive) and injects the live vertex squish shader.
+ * Creates a bright, luminous matte-toon gradient ShaderMaterial for Grok Bot bodies:
+ * - Zero specular highlights or harsh reflections
+ * - Zero shadow-map self-shadowing black glitches
+ * - Smooth vertex squish + soft colored contact-seam blush
  */
-export function patchMaterialWithSquish(
-  sourceMat: THREE.Material,
-  squishUniforms: SquishUniforms,
-  options: PatchSquishOptions = {},
-): THREE.Material {
-  const cloned = sourceMat.clone();
-  const applyGlow = options.applyJellyGlow ?? false;
-  const isTranslucent = options.translucent ?? false;
-  const baseOpacity = options.baseOpacity ?? 0.92;
-  const globalOpacity = options.globalOpacity ?? 0.9;
-
-  if (isTranslucent && 'opacity' in cloned) {
-    const std = cloned as THREE.MeshStandardMaterial;
-    std.transparent = true;
-    std.depthWrite = true;
-    std.opacity = THREE.MathUtils.clamp(
-      baseOpacity * (globalOpacity / 0.9),
-      0.68,
-      0.98,
-    );
-  }
-
-  cloned.userData = {
-    ...cloned.userData,
-    squishUniforms,
-    baseOpacity,
-    isTranslucent,
-  };
-
-  const cacheTag = applyGlow ? 'grok-squish-pbr-glow-v2' : 'grok-squish-pbr-v2';
-  cloned.customProgramCacheKey = () => `${cloned.type}-${cacheTag}`;
-
-  cloned.onBeforeCompile = (shader) => {
-    shader.uniforms.uLocalCursorPos = squishUniforms.uLocalCursorPos;
-    shader.uniforms.uCursorActive = squishUniforms.uCursorActive;
-    shader.uniforms.uCursorRadius = squishUniforms.uCursorRadius;
-    shader.uniforms.uCursorIndent = squishUniforms.uCursorIndent;
-    shader.uniforms.uNeighborSquish = squishUniforms.uNeighborSquish;
-    shader.uniforms.uNeighborCount = squishUniforms.uNeighborCount;
-    shader.uniforms.uSquishBevel = squishUniforms.uSquishBevel;
-    shader.uniforms.uLocalNeighbors = squishUniforms.uLocalNeighbors;
-
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', VERTEX_COMMON_INJECT)
-      .replace('#include <morphnormal_vertex>', VERTEX_SQUISH_NORMAL_INJECT)
-      .replace('#include <morphtarget_vertex>', VERTEX_SQUISH_POS_INJECT);
-
-    if (applyGlow) {
-      shader.uniforms.uSubsurfaceColor = squishUniforms.uSubsurfaceColor;
-      shader.uniforms.uFresnelStrength = squishUniforms.uFresnelStrength;
-
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', FRAGMENT_COMMON_INJECT)
-        .replace('#include <emissivemap_fragment>', FRAGMENT_EMISSIVE_INJECT);
-    }
-  };
-
-  cloned.needsUpdate = true;
-  return cloned;
-}
-
-/**
- * Creates a lightweight glossy translucent jelly MeshPhysicalMaterial
- * (used for procedural superellipsoid plushies or fallback).
- */
-export function createSquishMaterial(
+export function createToonSquishMaterial(
   preset: PlushieMaterialPreset,
-  globalOpacity = 0.9,
-): SquishPhysicalMaterial {
-  const baseOpacity = preset.opacity ?? 0.9;
-  const effectiveOpacity = THREE.MathUtils.clamp(
-    baseOpacity * (globalOpacity / 0.9),
-    0.68,
-    0.98,
-  );
-  const squishUniforms = createSquishUniforms(preset);
+  squishUniforms: SquishUniforms,
+): THREE.ShaderMaterial {
+  const g = preset.toonGradient ?? {
+    top: preset.subsurfaceColor,
+    mid: preset.color,
+    bottom: preset.color,
+    shadow: preset.color,
+    rim: preset.subsurfaceColor,
+  };
 
-  const material = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(preset.color),
-    roughness: preset.roughness ?? 0.15,
-    metalness: 0.0,
-    clearcoat: preset.clearcoat ?? 1.0,
-    clearcoatRoughness: preset.clearcoatRoughness ?? 0.07,
-    ior: 1.45,
-    reflectivity: 0.85,
-    sheen: 0.42,
-    sheenRoughness: 0.38,
-    sheenColor: new THREE.Color(preset.sheenColor ?? '#ffffff'),
-    transmission: 0,
-    transparent: true,
-    opacity: effectiveOpacity,
+  const material = new THREE.ShaderMaterial({
+    vertexShader: TOON_BODY_VERTEX_SHADER,
+    fragmentShader: TOON_BODY_FRAGMENT_SHADER,
+    uniforms: {
+      uLocalCursorPos: squishUniforms.uLocalCursorPos,
+      uCursorActive: squishUniforms.uCursorActive,
+      uCursorRadius: squishUniforms.uCursorRadius,
+      uCursorIndent: squishUniforms.uCursorIndent,
+      uNeighborSquish: squishUniforms.uNeighborSquish,
+      uNeighborCount: squishUniforms.uNeighborCount,
+      uSquishBevel: squishUniforms.uSquishBevel,
+      uLocalNeighbors: squishUniforms.uLocalNeighbors,
+      uColorTop: { value: new THREE.Color(g.top) },
+      uColorMid: { value: new THREE.Color(g.mid) },
+      uColorBottom: { value: new THREE.Color(g.bottom) },
+      uShadowColor: { value: new THREE.Color(g.shadow) },
+      uRimColor: { value: new THREE.Color(g.rim) },
+      uFresnelStrength: squishUniforms.uFresnelStrength,
+      uOpacity: squishUniforms.uOpacity,
+    },
+    transparent: false,
     depthWrite: true,
-  }) as SquishPhysicalMaterial;
+    toneMapped: true,
+  });
 
   material.userData = {
     squishUniforms,
-    baseOpacity,
-    isTranslucent: true,
+    baseOpacity: preset.opacity ?? 1.0,
+    isTranslucent: false,
   };
 
-  material.customProgramCacheKey = () => 'plushie-squish-physical-v2';
+  return material;
+}
+
+/**
+ * Creates a clean, un-warped, zero-specular eye material that rigidly follows the bot's
+ * face anchor during squish while preserving the Blink morph target!
+ */
+export function createRigidEyeMaterial(
+  eyeColor: string,
+  squishUniforms: SquishUniforms,
+): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(eyeColor),
+    toneMapped: true,
+  });
+
+  material.userData = {
+    squishUniforms,
+    baseOpacity: 1.0,
+    isTranslucent: false,
+  };
+
+  material.customProgramCacheKey = () => 'grok-rigid-eye-v1';
 
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uFaceAnchor = squishUniforms.uFaceAnchor;
     shader.uniforms.uLocalCursorPos = squishUniforms.uLocalCursorPos;
     shader.uniforms.uCursorActive = squishUniforms.uCursorActive;
     shader.uniforms.uCursorRadius = squishUniforms.uCursorRadius;
@@ -305,19 +327,22 @@ export function createSquishMaterial(
     shader.uniforms.uNeighborCount = squishUniforms.uNeighborCount;
     shader.uniforms.uSquishBevel = squishUniforms.uSquishBevel;
     shader.uniforms.uLocalNeighbors = squishUniforms.uLocalNeighbors;
-    shader.uniforms.uSubsurfaceColor = squishUniforms.uSubsurfaceColor;
-    shader.uniforms.uFresnelStrength = squishUniforms.uFresnelStrength;
 
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', VERTEX_COMMON_INJECT)
-      .replace('#include <morphnormal_vertex>', VERTEX_SQUISH_NORMAL_INJECT)
-      .replace('#include <morphtarget_vertex>', VERTEX_SQUISH_POS_INJECT);
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', FRAGMENT_COMMON_INJECT)
-      .replace('#include <emissivemap_fragment>', FRAGMENT_EMISSIVE_INJECT);
+      .replace('#include <common>', EYE_COMMON_INJECT)
+      .replace('#include <morphtarget_vertex>', EYE_RIGID_ANCHOR_INJECT);
   };
 
   material.needsUpdate = true;
   return material;
+}
+
+/**
+ * Backwards-compatible helper for procedural superellipsoid plushies.
+ */
+export function createSquishMaterial(
+  preset: PlushieMaterialPreset,
+): THREE.ShaderMaterial {
+  const squishUniforms = createSquishUniforms(preset);
+  return createToonSquishMaterial(preset, squishUniforms);
 }

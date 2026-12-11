@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { Environment, Lightformer } from '@react-three/drei';
 import { Physics } from '@react-three/rapier';
 import { MAX_SQUISH_NEIGHBORS } from '../materials/squishMaterial';
 import { getPlushieById } from '../registry';
@@ -692,7 +691,7 @@ export function PlushieScene({
       const sz = popScale * Math.sqrt(stretchFactor);
       h.visualGroup.scale.set(sx, sy, sz);
 
-      // 3f. Update cursor indentation & jelly opacity uniforms in mesh-local space
+      // 3f. Update cursor indentation & soft rim glow uniforms in mesh-local space
       _tmpLocal
         .subVectors(cursor.position, h.worldPos)
         .applyQuaternion(h.invQuat)
@@ -703,21 +702,15 @@ export function PlushieScene({
       uniforms.uCursorIndent.value = cfg.cursorIndent * invMeshScale;
       uniforms.uNeighborSquish.value = cfg.neighborSquish;
       uniforms.uSquishBevel.value = 0.095 * invMeshScale;
-
-      const tMats = h.translucentMaterials;
-      for (let mIdx = 0; mIdx < tMats.length; mIdx++) {
-        const mat = tMats[mIdx] as THREE.MeshStandardMaterial;
-        const baseOp = (mat.userData?.baseOpacity as number | undefined) ?? 0.9;
-        mat.opacity = THREE.MathUtils.clamp(
-          baseOp * (cfg.jellyOpacity / 0.9),
-          0.66,
-          0.98,
-        );
-      }
+      // Map the softness/glow tuner (0.7..1.0) smoothly onto luminous Fresnel rim glow
+      uniforms.uFresnelStrength.value = THREE.MathUtils.clamp(
+        0.18 + (1.0 - cfg.jellyOpacity) * 1.45 + 0.22,
+        0.18,
+        0.72,
+      );
 
       // 3g. Find up to 6 closest touching neighbors for seam flattening (O(N^2), N <= 48)
       let foundCount = 0;
-      let tightPressCount = 0;
       for (let k = 0; k < MAX_SQUISH_NEIGHBORS; k++) {
         _neighborScratch[k].distSq = Infinity;
         _neighborScratch[k].index = -1;
@@ -734,9 +727,6 @@ export function PlushieScene({
         const distSq = dx * dx + dy * dy + dz * dz;
 
         if (distSq < threshold * threshold && distSq > 1e-6) {
-          if (distSq < sumR * sumR * 0.84) {
-            tightPressCount++;
-          }
           if (foundCount < MAX_SQUISH_NEIGHBORS) {
             _neighborScratch[foundCount].distSq = distSq;
             _neighborScratch[foundCount].index = j;
@@ -771,58 +761,59 @@ export function PlushieScene({
         uniforms.uLocalNeighbors.value[k].set(_tmpDir.x, _tmpDir.y, _tmpDir.z, planeDist);
       }
 
-      // 3h. Reactive 3D Expressions + Organic Blink Shape Key
+      // 3h. Reactive 3D Expressions + Varied Floating Moods + Organic Blink Shape Key
       const rig = h.expressionRigRef.current;
       if (rig) {
         const av = h.body.angvel();
         const angSpeed = Math.hypot(av.x, av.y, av.z);
         const isGrabbed = cursor.isDragging && cursor.grabbedId === h.id;
-        const isPoked = cursor.activity > 0.18 && cursorProximity > 0.42;
+        // Only trigger > < squish from direct close hover/poke (not passive neighbor touching!)
+        const isPoked = cursor.activity > 0.2 && cursorProximity > 0.52;
 
-        if (isGrabbed || isPoked || speedMag > 0.75 || impactMag > 0.45) {
-          h.stillSeconds = 0;
-        } else {
-          h.stillSeconds += dt;
+        // Gently cycle each bot's ambient floating mood every 5..11s for lively variety
+        if (nowSec >= h.nextIdleMoodAt) {
+          const r = Math.random();
+          if (r < 0.54) {
+            h.idleExpr = 'neutral';
+          } else if (r < 0.74) {
+            h.idleExpr = 'sleepy';
+          } else if (r < 0.90) {
+            h.idleExpr = 'surprised';
+          } else {
+            h.idleExpr = 'squish';
+          }
+          h.nextIdleMoodAt = nowSec + 5.0 + Math.random() * 6.5;
         }
 
         let desiredExpr: GrokExpression = h.currentExpr;
         let holdDur = 0;
 
-        if (age < 0.55) {
-          // Adorable wide-eyed pop-in reaction
+        if (age < 0.45) {
+          // Cute wide-eyed pop-in reaction
           desiredExpr = 'surprised';
           holdDur = 0.25;
         } else if (isGrabbed || isPoked) {
-          // Tight squeezed > < face when pressed, poked, or dragged
+          // Tight squeezed > < face when grabbed or directly poked by cursor
           desiredExpr = 'squish';
-          holdDur = 0.28;
-        } else if (angSpeed > 3.8 || impactMag > 2.05) {
+          holdDur = 0.26;
+        } else if (angSpeed > 4.0 || impactMag > 2.25) {
           // Dizzy X X face when spinning fast or after a strong bounce
           desiredExpr = 'dizzy';
           holdDur = 0.85;
-        } else if (speedMag > 2.65) {
+        } else if (speedMag > 2.8) {
           // Wide O O face when flung fast across the cavity
           desiredExpr = 'surprised';
           holdDur = 0.45;
-        } else if (tightPressCount >= 3 && cfg.neighborSquish > 0.45) {
-          // Cozy squished > < face when packed tightly between 3+ friends
-          desiredExpr = 'squish';
-          holdDur = 0.35;
         } else if (nowSec >= h.exprHoldUntil) {
-          // Calm state: ~35% of long-resting bots drift into cozy sleepy - - eyes
-          if (h.stillSeconds > 6.5 && h.id % 3 === 0) {
-            desiredExpr = 'sleepy';
-          } else {
-            desiredExpr = 'neutral';
-          }
+          // Peaceful floating state: show each bot's varied ambient mood (never stuck on > <!)
+          desiredExpr = h.idleExpr;
         }
 
-        // Priority override for high-intensity events even during an active hold
         const isUrgent =
           isGrabbed ||
           isPoked ||
           desiredExpr === 'dizzy' ||
-          (desiredExpr === 'surprised' && (age < 0.55 || speedMag > 2.65));
+          (desiredExpr === 'surprised' && (age < 0.45 || speedMag > 2.8));
 
         if (desiredExpr !== h.currentExpr && (isUrgent || nowSec >= h.exprHoldUntil)) {
           h.currentExpr = desiredExpr;
@@ -875,62 +866,6 @@ export function PlushieScene({
     <>
       <color attach="background" args={[backgroundColor]} />
       <ResponsiveCameraRig container={container} />
-
-      {/* Baked-once 128px studio softbox environment for glossy jelly highlights */}
-      <Environment resolution={128} frames={1}>
-        <Lightformer
-          form="rect"
-          intensity={2.4}
-          position={[0, 6, 4]}
-          rotation={[Math.PI / 3, 0, 0]}
-          scale={[10, 6, 1]}
-          color="#ffffff"
-        />
-        <Lightformer
-          form="rect"
-          intensity={1.5}
-          position={[-6, 1, 3]}
-          rotation={[0, Math.PI / 2.6, 0]}
-          scale={[6, 8, 1]}
-          color="#f4f7ff"
-        />
-        <Lightformer
-          form="rect"
-          intensity={1.35}
-          position={[6, -1, 3]}
-          rotation={[0, -Math.PI / 2.6, 0]}
-          scale={[6, 8, 1]}
-          color="#fff4eb"
-        />
-        <Lightformer
-          form="circle"
-          intensity={1.1}
-          position={[0, -5, 2]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          scale={8}
-          color="#f6f5f2"
-        />
-      </Environment>
-
-      {/* Soft studio lighting + 512px soft plushie-to-plushie shadows in clear open space */}
-      <hemisphereLight args={['#ffffff', '#ebe7df', 0.92]} />
-      <directionalLight
-        position={[4.6, 7.2, 7.2]}
-        intensity={1.45}
-        color="#fffdf9"
-        castShadow
-        shadow-mapSize={[512, 512]}
-        shadow-bias={-0.0005}
-        shadow-normalBias={0.03}
-        shadow-radius={4}
-        shadow-camera-left={-4.4}
-        shadow-camera-right={4.4}
-        shadow-camera-top={4.8}
-        shadow-camera-bottom={-4.8}
-        shadow-camera-near={1}
-        shadow-camera-far={22}
-      />
-      <directionalLight position={[-5.2, 2.4, -3.5]} intensity={0.46} color="#fff6ec" />
 
       {/* Invisible portrait hover, click-drag & tap interaction plane */}
       <mesh
