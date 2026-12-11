@@ -709,7 +709,7 @@ export function PlushieScene({
         0.72,
       );
 
-      // 3g. Find up to 6 closest touching neighbors for seam flattening (O(N^2), N <= 48)
+      // 3g. Find up to 6 closest neighbors for seam flattening + live multi-color bounce (O(N^2), N <= 48)
       let foundCount = 0;
       for (let k = 0; k < MAX_SQUISH_NEIGHBORS; k++) {
         _neighborScratch[k].distSq = Infinity;
@@ -720,7 +720,9 @@ export function PlushieScene({
         if (i === j) continue;
         const other = handles[j];
         const sumR = h.visualRadius + other.visualRadius;
-        const threshold = sumR * 1.1;
+        // Slightly wider radius (1.5x) so nearby bots softly bounce color even before hard contact;
+        // evalSquish naturally only flattens once vertices cross (planeDist - bevel).
+        const threshold = sumR * 1.5;
         const dx = other.worldPos.x - h.worldPos.x;
         const dy = other.worldPos.y - h.worldPos.y;
         const dz = other.worldPos.z - h.worldPos.z;
@@ -759,6 +761,7 @@ export function PlushieScene({
         const ratio = h.visualRadius / (h.visualRadius + other.visualRadius);
         const planeDist = dist * ratio * invMeshScale;
         uniforms.uLocalNeighbors.value[k].set(_tmpDir.x, _tmpDir.y, _tmpDir.z, planeDist);
+        uniforms.uNeighborColors.value[k].copy(other.bounceColor);
       }
 
       // 3h. Reactive 3D Expressions + Varied Floating Moods + Organic Blink Shape Key

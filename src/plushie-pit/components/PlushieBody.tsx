@@ -32,6 +32,8 @@ export interface PlushieRuntimeHandle {
   body: RapierRigidBody;
   visualGroup: THREE.Group;
   squishUniforms: SquishUniforms;
+  /** Bright luminous color this bot bounces onto neighboring Grok Bots. */
+  bounceColor: THREE.Color;
   /** Scale factor between visualGroup space and mesh vertex space (visualRadius for unit-radius GLBs, 1.0 for procedural). */
   meshScale: number;
   visualRadius: number;
@@ -218,11 +220,15 @@ export function PlushieBody({
 
     const nowSec = performance.now() * 0.001;
     const initialIdle = pickInitialIdleMood(instance.id);
+    const bounceColor = new THREE.Color(
+      definition.material.subsurfaceColor || definition.material.color,
+    );
     const handle: PlushieRuntimeHandle = {
       id: instance.id,
       body,
       visualGroup,
       squishUniforms,
+      bounceColor,
       meshScale,
       visualRadius,
       spawnedAt: instance.spawnedAt,
@@ -252,6 +258,8 @@ export function PlushieBody({
     instance.spawnVelocity,
     instance.spawnedAt,
     squishUniforms,
+    definition.material.subsurfaceColor,
+    definition.material.color,
     meshScale,
     visualRadius,
     registerHandle,
