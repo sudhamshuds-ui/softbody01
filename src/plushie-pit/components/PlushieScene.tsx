@@ -519,7 +519,7 @@ export function PlushieScene({
     const count = handles.length;
     if (count === 0) return;
 
-    const cursorPushRadius = 1.65;
+    const cursorPushRadius = 1.22;
     const cursorPushRadiusSq = cursorPushRadius * cursorPushRadius;
     const dragClusterRadius = 2.0;
     const dragClusterRadiusSq = dragClusterRadius * dragClusterRadius;
@@ -632,27 +632,27 @@ export function PlushieScene({
 
         if (distSq < cursorPushRadiusSq) {
           const dist = Math.sqrt(distSq);
-          const falloff = Math.pow(1 - dist / cursorPushRadius, 1.6);
+          const falloff = Math.pow(1 - dist / cursorPushRadius, 2.1);
           cursorProximity = falloff * cursor.activity;
 
           const pushGain = cfg.cursorPush * falloff * cursor.activity;
           if (dist > 1e-4) {
             _tmpForce.x += (_tmpCursorDelta.x / dist) * pushGain;
             _tmpForce.y += (_tmpCursorDelta.y / dist) * pushGain;
-            _tmpForce.z += (_tmpCursorDelta.z / dist) * pushGain * 0.35;
+            _tmpForce.z += (_tmpCursorDelta.z / dist) * pushGain * 0.25;
           }
 
           // Tangential stir impulse following cursor swipe velocity
-          const stirGain = cfg.cursorPush * 0.12 * falloff * cursor.activity;
+          const stirGain = cfg.cursorPush * 0.16 * falloff * cursor.activity;
           _tmpForce.x += cursor.velocity.x * stirGain;
           _tmpForce.y += cursor.velocity.y * stirGain;
 
           // Subtle rolling torque when stirred
           _tmpTorque.set(
-            -cursor.velocity.y * 0.035 * falloff,
-            cursor.velocity.x * 0.035 * falloff,
+            -cursor.velocity.y * 0.032 * falloff,
+            cursor.velocity.x * 0.032 * falloff,
             (_tmpCursorDelta.x * cursor.velocity.y - _tmpCursorDelta.y * cursor.velocity.x) *
-              0.018 *
+              0.016 *
               falloff,
           );
           h.body.applyTorqueImpulse(
@@ -725,7 +725,7 @@ export function PlushieScene({
       // Small deadzone on impactMag eliminates Rapier resting-contact micro-jitter while keeping juicy bounces
       const cleanImpact = Math.max(0, impactMag - 0.18);
       const targetSquash = THREE.MathUtils.clamp(
-        (speedMag * 0.036 + cleanImpact * 0.16 + cursorProximity * 0.28) *
+        (speedMag * 0.036 + cleanImpact * 0.16 + cursorProximity * 0.15) *
           (cfg.squashStretch / 0.22),
         0,
         0.34,
@@ -755,8 +755,10 @@ export function PlushieScene({
         .applyQuaternion(h.invQuat)
         .multiplyScalar(invMeshScale);
       uniforms.uLocalCursorPos.value.copy(_tmpLocal);
-      uniforms.uCursorActive.value = cursor.activity * (1 + cursor.pokePulse * 0.45);
-      uniforms.uCursorRadius.value = h.visualRadius * 2.15 * invMeshScale;
+      const hoverGain = cursor.isDragging || cursor.pokePulse > 0.05 ? 1.0 : 0.72;
+      uniforms.uCursorActive.value =
+        cursor.activity * hoverGain * (1 + cursor.pokePulse * 0.45);
+      uniforms.uCursorRadius.value = h.visualRadius * 1.45 * invMeshScale;
       uniforms.uCursorIndent.value = cfg.cursorIndent * invMeshScale;
       uniforms.uNeighborSquish.value = cfg.neighborSquish;
       uniforms.uSquishBevel.value = 0.095 * invMeshScale;
