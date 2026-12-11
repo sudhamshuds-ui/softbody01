@@ -2,7 +2,10 @@ import { Suspense, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useGLTF } from '@react-three/drei';
 import { BallCollider, RigidBody, type RapierRigidBody } from '@react-three/rapier';
-import { getExtraExpressionGeometry, type ExtraGrokExpression } from '../geometry/expressions';
+import {
+  getConformedExpressionGeometry,
+  type ExtraGrokExpression,
+} from '../geometry/expressions';
 import { getSuperellipsoidGeometry } from '../geometry/superellipsoid';
 import {
   createRigidEyeMaterial,
@@ -121,6 +124,9 @@ function GlbPlushieMesh({
     );
     const rig: ExpressionRig = { blinkIndex: -1 };
     const anchorCenter = new THREE.Vector3(0, 0.05, 0.94);
+    let bodyMesh: THREE.Mesh | null = null;
+    let refEyeHalfWidth = 0.34;
+    let fallbackFrontZ = 0.9;
 
     root.traverse((child) => {
       if (!(child as THREE.Mesh).isMesh) return;
@@ -132,6 +138,14 @@ function GlbPlushieMesh({
       // self-shadowing glitches where vertex squish displaces behind un-squished depth
       mesh.castShadow = false;
       mesh.receiveShadow = false;
+
+      if (!isEye && !bodyMesh) {
+        bodyMesh = mesh;
+        mesh.geometry.computeBoundingBox();
+        if (mesh.geometry.boundingBox) {
+          fallbackFrontZ = mesh.geometry.boundingBox.max.z;
+        }
+      }
 
       if (lowerName.includes('eyes_neutral')) {
         rig.neutral = mesh;
@@ -156,6 +170,13 @@ function GlbPlushieMesh({
         mesh.visible = false;
       } else if (lowerName.includes('eyes_dizzy')) {
         rig.dizzy = mesh;
+        mesh.geometry.computeBoundingBox();
+        if (mesh.geometry.boundingBox) {
+          refEyeHalfWidth = Math.max(
+            Math.abs(mesh.geometry.boundingBox.min.x),
+            Math.abs(mesh.geometry.boundingBox.max.x),
+          );
+        }
         mesh.visible = false;
       } else if (lowerName.includes('eyes_sleepy')) {
         rig.sleepy = mesh;
@@ -165,15 +186,20 @@ function GlbPlushieMesh({
       mesh.material = isEye ? eyeMaterial : bodyMaterial;
     });
 
-    // Attach 6 bold procedural 3D expression meshes aligned to the exact GLB face anchor
+    // Conform all 6 bold procedural 3D expression meshes directly onto this GLB's exact body surface
     const eyeParent = rig.neutral?.parent ?? root;
-    const zAdjust = anchorCenter.z - 0.92;
-    const yAdjust = anchorCenter.y - 0.06;
+    const widthScale = THREE.MathUtils.clamp(refEyeHalfWidth / 0.34, 0.85, 1.02);
     for (const expr of EXTRA_EXPRESSIONS) {
-      const geo = getExtraExpressionGeometry(expr);
+      const geo = getConformedExpressionGeometry(
+        source.url,
+        expr,
+        bodyMesh,
+        anchorCenter.y,
+        fallbackFrontZ,
+        widthScale,
+      );
       const extraMesh = new THREE.Mesh(geo, eyeMaterial);
       extraMesh.name = `Eyes_${expr}`;
-      extraMesh.position.set(0, yAdjust, zAdjust);
       extraMesh.castShadow = false;
       extraMesh.receiveShadow = false;
       extraMesh.visible = false;
@@ -184,7 +210,7 @@ function GlbPlushieMesh({
     squishUniforms.uFaceAnchor.value.copy(anchorCenter);
 
     return { root, bodyMaterial, eyeMaterial, rig };
-  }, [gltf.scene, source.nodeName, preset, squishUniforms]);
+  }, [gltf.scene, source.nodeName, source.url, preset, squishUniforms]);
 
   useEffect(() => {
     expressionRigRef.current = built.rig;

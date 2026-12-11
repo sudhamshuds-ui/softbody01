@@ -243,7 +243,7 @@ const EYE_RIGID_ANCHOR_INJECT = /* glsl */ `
   vec3 anchorN = normalize(uFaceAnchor + vec3(0.0, 0.0, 0.0001));
   vec4 anchorSq = evalSquish(uFaceAnchor, anchorN);
   vec3 rigidOffset = anchorSq.xyz - uFaceAnchor;
-  float lift = anchorSq.w * 0.022;
+  float lift = anchorSq.w * 0.036;
   transformed += rigidOffset + anchorN * lift;
 }
 `;

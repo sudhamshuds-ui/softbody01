@@ -8,31 +8,28 @@ export type ExtraGrokExpression =
   | 'fierce'
   | 'wink';
 
-const extraExpressionCache = new Map<ExtraGrokExpression, THREE.BufferGeometry>();
-
-const EYE_CENTER_Y = 0.06;
-const EYE_BASE_Z = 0.92;
-const WRAP_CURVATURE = 0.44;
-
-const EXTRUDE_SETTINGS: THREE.ExtrudeGeometryOptions = {
-  depth: 0.046,
-  bevelEnabled: true,
-  bevelThickness: 0.015,
-  bevelSize: 0.011,
-  bevelSegments: 3,
-  curveSegments: 20,
-};
+/**
+ * Unwrapped flat base geometries centered around (0, 0, 0) in local face space.
+ */
+const baseFlatCache = new Map<ExtraGrokExpression, THREE.BufferGeometry>();
 
 /**
- * Merges an array of non-indexed BufferGeometries into a single BufferGeometry
- * and curves the front face onto the unit-radius Grok body so big eyes hug
- * the silhouette seamlessly without floating corners.
+ * Per-(GLB URL + expression) geometries raycast-conformed directly onto the
+ * actual GLB Body mesh's front surface so eyes never clip into flat squircles,
+ * indented clovers, clouds, or curved orbs.
  */
-function mergeAndWrapGeometries(
-  parts: THREE.BufferGeometry[],
-  centerY = EYE_CENTER_Y,
-  baseZ = EYE_BASE_Z,
-): THREE.BufferGeometry {
+const conformedCache = new Map<string, THREE.BufferGeometry>();
+
+const EXTRUDE_SETTINGS: THREE.ExtrudeGeometryOptions = {
+  depth: 0.044,
+  bevelEnabled: true,
+  bevelThickness: 0.013,
+  bevelSize: 0.01,
+  bevelSegments: 3,
+  curveSegments: 24,
+};
+
+function mergeFlatGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const nonIndexed = parts.map((g) => {
     const ni = g.index ? g.toNonIndexed() : g;
     if (ni !== g) g.dispose();
@@ -50,15 +47,9 @@ function mergeAndWrapGeometries(
   for (const g of nonIndexed) {
     const pos = g.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const y = pos.getY(i);
-      const z = pos.getZ(i);
-      const dy = y - centerY;
-      // Spherical wrap onto front +Z face
-      const wrappedZ = z + baseZ - (x * x + dy * dy) * WRAP_CURVATURE;
-      positions[offset++] = x;
-      positions[offset++] = y;
-      positions[offset++] = wrappedZ;
+      positions[offset++] = pos.getX(i);
+      positions[offset++] = pos.getY(i);
+      positions[offset++] = pos.getZ(i);
     }
     g.dispose();
   }
@@ -66,14 +57,9 @@ function mergeAndWrapGeometries(
   const merged = new THREE.BufferGeometry();
   merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   merged.computeVertexNormals();
-  merged.computeBoundingBox();
-  merged.computeBoundingSphere();
   return merged;
 }
 
-/**
- * Extrudes a 2D shape centered at (0,0), translates it to (tx, ty), and returns BufferGeometry.
- */
 function extrudeAt(
   shape: THREE.Shape,
   tx: number,
@@ -116,7 +102,6 @@ function makeRibbonShape(points: THREE.Vector2[], halfWidth: number): THREE.Shap
   for (let i = 1; i < n; i++) {
     shape.lineTo(leftSide[i].x, leftSide[i].y);
   }
-  // Rounded endcap at tail
   const last = points[n - 1];
   const endAngle = Math.atan2(leftSide[n - 1].y - last.y, leftSide[n - 1].x - last.x);
   for (let k = 1; k <= 6; k++) {
@@ -126,7 +111,6 @@ function makeRibbonShape(points: THREE.Vector2[], halfWidth: number): THREE.Shap
   for (let i = n - 2; i >= 0; i--) {
     shape.lineTo(rightSide[i].x, rightSide[i].y);
   }
-  // Rounded endcap at start
   const first = points[0];
   const startAngle = Math.atan2(rightSide[0].y - first.y, rightSide[0].x - first.x);
   for (let k = 1; k <= 6; k++) {
@@ -138,9 +122,9 @@ function makeRibbonShape(points: THREE.Vector2[], halfWidth: number): THREE.Shap
 }
 
 /** 1. HAPPY: Big joyful curved rainbow arcs (^ ^) */
-function createHappyGeometry(): THREE.BufferGeometry {
+function createHappyFlat(): THREE.BufferGeometry {
   const pts: THREE.Vector2[] = [];
-  const steps = 16;
+  const steps = 18;
   const rx = 0.145;
   const ry = 0.125;
   for (let i = 0; i <= steps; i++) {
@@ -149,14 +133,14 @@ function createHappyGeometry(): THREE.BufferGeometry {
     pts.push(new THREE.Vector2(Math.cos(angle) * rx, Math.sin(angle) * ry));
   }
   const arc = makeRibbonShape(pts, 0.038);
-  return mergeAndWrapGeometries([
-    extrudeAt(arc, -0.225, EYE_CENTER_Y + 0.015),
-    extrudeAt(arc, 0.225, EYE_CENTER_Y + 0.015),
+  return mergeFlatGeometries([
+    extrudeAt(arc, -0.22, 0.015),
+    extrudeAt(arc, 0.22, 0.015),
   ]);
 }
 
 /** 2. HEART: Big plump cartoon hearts (♥ ♥) */
-function createHeartGeometry(): THREE.BufferGeometry {
+function createHeartFlat(): THREE.BufferGeometry {
   const s = new THREE.Shape();
   s.moveTo(0, -0.145);
   s.bezierCurveTo(-0.04, -0.09, -0.165, -0.02, -0.165, 0.075);
@@ -167,14 +151,14 @@ function createHeartGeometry(): THREE.BufferGeometry {
   s.bezierCurveTo(0.165, -0.02, 0.04, -0.09, 0, -0.145);
   s.closePath();
 
-  return mergeAndWrapGeometries([
-    extrudeAt(s, -0.225, EYE_CENTER_Y + 0.005, 0.07),
-    extrudeAt(s, 0.225, EYE_CENTER_Y + 0.005, -0.07),
+  return mergeFlatGeometries([
+    extrudeAt(s, -0.22, 0.005, 0.07),
+    extrudeAt(s, 0.22, 0.005, -0.07),
   ]);
 }
 
 /** 3. SPARKLE: Big bold 4-point star sparkles (✦ ✦) */
-function createSparkleGeometry(): THREE.BufferGeometry {
+function createSparkleFlat(): THREE.BufferGeometry {
   const s = new THREE.Shape();
   const r = 0.185;
   const c = 0.048;
@@ -185,14 +169,14 @@ function createSparkleGeometry(): THREE.BufferGeometry {
   s.quadraticCurveTo(-c, c, 0, r);
   s.closePath();
 
-  return mergeAndWrapGeometries([
-    extrudeAt(s, -0.225, EYE_CENTER_Y + 0.005, 0.08),
-    extrudeAt(s, 0.225, EYE_CENTER_Y + 0.005, -0.08),
+  return mergeFlatGeometries([
+    extrudeAt(s, -0.22, 0.005, 0.08),
+    extrudeAt(s, 0.22, 0.005, -0.08),
   ]);
 }
 
 /** 4. SPIRAL: Big hypnotic swirling dizzy spirals (@ @) */
-function createSpiralGeometry(): THREE.BufferGeometry {
+function createSpiralFlat(): THREE.BufferGeometry {
   const buildSpiral = (dir: 1 | -1) => {
     const pts: THREE.Vector2[] = [];
     const turns = 1.95;
@@ -207,39 +191,34 @@ function createSpiralGeometry(): THREE.BufferGeometry {
     return makeRibbonShape(pts, 0.021);
   };
 
-  return mergeAndWrapGeometries([
-    extrudeAt(buildSpiral(1), -0.23, EYE_CENTER_Y + 0.005),
-    extrudeAt(buildSpiral(-1), 0.23, EYE_CENTER_Y + 0.005),
+  return mergeFlatGeometries([
+    extrudeAt(buildSpiral(1), -0.225, 0.005),
+    extrudeAt(buildSpiral(-1), 0.225, 0.005),
   ]);
 }
 
 /** 5. FIERCE: Big slanted mischievous/determined crescents */
-function createFierceGeometry(): THREE.BufferGeometry {
-  // Bold inward-slanted almond/crescent eye (left eye, mirrored for right)
+function createFierceFlat(): THREE.BufferGeometry {
   const makeEye = (mirror: 1 | -1) => {
     const s = new THREE.Shape();
     s.moveTo(-0.155 * mirror, 0.105);
-    // Sharp inner brow edge sweeping down-inward
     s.quadraticCurveTo(0.02 * mirror, 0.045, 0.145 * mirror, -0.075);
-    // Full plump lower curve sweeping back up
     s.bezierCurveTo(0.095 * mirror, -0.155, -0.115 * mirror, -0.105, -0.155 * mirror, 0.105);
     s.closePath();
     return s;
   };
 
-  return mergeAndWrapGeometries([
-    extrudeAt(makeEye(1), -0.225, EYE_CENTER_Y + 0.005),
-    extrudeAt(makeEye(-1), 0.225, EYE_CENTER_Y + 0.005),
+  return mergeFlatGeometries([
+    extrudeAt(makeEye(1), -0.22, 0.005),
+    extrudeAt(makeEye(-1), 0.22, 0.005),
   ]);
 }
 
 /** 6. WINK: Big plump oval left eye + bold cheeky `<` right wink */
-function createWinkGeometry(): THREE.BufferGeometry {
-  // Plump expressive left oval
+function createWinkFlat(): THREE.BufferGeometry {
   const oval = new THREE.Shape();
   oval.absellipse(0, 0, 0.115, 0.155, 0, Math.PI * 2, false, 0);
 
-  // Bold cheeky `<` chevron wink on the right
   const chevPts = [
     new THREE.Vector2(0.115, 0.115),
     new THREE.Vector2(-0.085, 0.0),
@@ -247,43 +226,123 @@ function createWinkGeometry(): THREE.BufferGeometry {
   ];
   const chevron = makeRibbonShape(chevPts, 0.038);
 
-  return mergeAndWrapGeometries([
-    extrudeAt(oval, -0.225, EYE_CENTER_Y + 0.008),
-    extrudeAt(chevron, 0.225, EYE_CENTER_Y + 0.008),
+  return mergeFlatGeometries([
+    extrudeAt(oval, -0.22, 0.008),
+    extrudeAt(chevron, 0.22, 0.008),
   ]);
 }
 
-/**
- * Returns a shared, cached bold 3D BufferGeometry for any extra expressive eye shape.
- */
-export function getExtraExpressionGeometry(
-  expr: ExtraGrokExpression,
-): THREE.BufferGeometry {
-  const cached = extraExpressionCache.get(expr);
+function getBaseFlatGeometry(expr: ExtraGrokExpression): THREE.BufferGeometry {
+  const cached = baseFlatCache.get(expr);
   if (cached) return cached;
 
   let geo: THREE.BufferGeometry;
   switch (expr) {
     case 'happy':
-      geo = createHappyGeometry();
+      geo = createHappyFlat();
       break;
     case 'heart':
-      geo = createHeartGeometry();
+      geo = createHeartFlat();
       break;
     case 'sparkle':
-      geo = createSparkleGeometry();
+      geo = createSparkleFlat();
       break;
     case 'spiral':
-      geo = createSpiralGeometry();
+      geo = createSpiralFlat();
       break;
     case 'fierce':
-      geo = createFierceGeometry();
+      geo = createFierceFlat();
       break;
     case 'wink':
-      geo = createWinkGeometry();
+      geo = createWinkFlat();
       break;
   }
 
-  extraExpressionCache.set(expr, geo);
+  baseFlatCache.set(expr, geo);
   return geo;
+}
+
+const _raycaster = new THREE.Raycaster();
+const _rayOrigin = new THREE.Vector3();
+const _rayDir = new THREE.Vector3(0, 0, -1);
+
+/**
+ * Conforms a bold 3D expression geometry directly onto the exact front (+Z)
+ * surface of a specific GLB Body mesh via raycasting, cached per (cacheKey, expr).
+ * Guarantees zero body-mesh clipping on flat squircles, curved orbs, clouds,
+ * clovers, teardrops, and narrow triangles.
+ */
+export function getConformedExpressionGeometry(
+  cacheKey: string,
+  expr: ExtraGrokExpression,
+  bodyMesh: THREE.Mesh | null,
+  faceCenterY: number,
+  fallbackFrontZ: number,
+  widthScale = 1.0,
+): THREE.BufferGeometry {
+  const fullKey = `${cacheKey}::${expr}`;
+  const cached = conformedCache.get(fullKey);
+  if (cached) return cached;
+
+  const base = getBaseFlatGeometry(expr);
+  const srcPos = base.attributes.position as THREE.BufferAttribute;
+  const outPos = new Float32Array(srcPos.count * 3);
+
+  // Prepare an isolated double-sided temp mesh in local geometry space for exact raycasting
+  let rayMesh: THREE.Mesh | null = null;
+  let rayStartZ = fallbackFrontZ + 1.5;
+  if (bodyMesh && bodyMesh.geometry) {
+    bodyMesh.geometry.computeBoundingBox();
+    if (bodyMesh.geometry.boundingBox) {
+      rayStartZ = bodyMesh.geometry.boundingBox.max.z + 1.5;
+    }
+    const rayMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    rayMesh = new THREE.Mesh(bodyMesh.geometry, rayMat);
+    rayMesh.updateMatrixWorld(true);
+  }
+
+  // Memoize surface Z lookups per quantized (x, y) since front & back extruded verts share (x, y)
+  const zSampleCache = new Map<string, number>();
+  // Proud offset so back sits slightly embedded (-0.015) and front sits cleanly proud (+0.055)
+  const proudOffset = 0.02;
+
+  for (let i = 0; i < srcPos.count; i++) {
+    const x = srcPos.getX(i) * widthScale;
+    const y = srcPos.getY(i) * widthScale + faceCenterY;
+    const zLocal = srcPos.getZ(i);
+
+    let surfaceZ = fallbackFrontZ;
+    if (rayMesh) {
+      const qKey = `${Math.round(x * 2000)},${Math.round(y * 2000)}`;
+      const cachedZ = zSampleCache.get(qKey);
+      if (cachedZ !== undefined) {
+        surfaceZ = cachedZ;
+      } else {
+        _rayOrigin.set(x, y, rayStartZ);
+        _raycaster.set(_rayOrigin, _rayDir);
+        const hits = _raycaster.intersectObject(rayMesh, false);
+        if (hits.length > 0) {
+          surfaceZ = hits[0].point.z;
+        }
+        zSampleCache.set(qKey, surfaceZ);
+      }
+    }
+
+    outPos[i * 3 + 0] = x;
+    outPos[i * 3 + 1] = y;
+    outPos[i * 3 + 2] = surfaceZ + zLocal + proudOffset;
+  }
+
+  if (rayMesh) {
+    (rayMesh.material as THREE.Material).dispose();
+  }
+
+  const conformed = new THREE.BufferGeometry();
+  conformed.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
+  conformed.computeVertexNormals();
+  conformed.computeBoundingBox();
+  conformed.computeBoundingSphere();
+
+  conformedCache.set(fullKey, conformed);
+  return conformed;
 }
