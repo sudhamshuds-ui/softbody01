@@ -22,6 +22,7 @@ interface PlushieSceneProps {
   maxCount: number;
   config: PhysicsSquishConfig;
   backgroundColor: string;
+  darkMode: boolean;
   onSpawnAt: (x: number, y: number, z?: number) => void;
   onTapRipple?: (clientX: number, clientY: number) => void;
 }
@@ -40,6 +41,35 @@ const _tmpUp = new THREE.Vector3();
 const _tmpCross = new THREE.Vector3();
 const _worldForward = new THREE.Vector3(0, 0, 1);
 const _worldUp = new THREE.Vector3(0, 1, 0);
+const _tmpBounceDir = new THREE.Vector3();
+const _tmpBounceColor = new THREE.Color();
+const _lightBgColor = new THREE.Color('#f6f5f2');
+const _darkBgColor = new THREE.Color('#090a10');
+
+const DARK_AURA_VERT = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const DARK_AURA_FRAG = /* glsl */ `
+uniform float uDarkMode;
+varying vec2 vUv;
+void main() {
+  vec2 p = (vUv - 0.5) * 2.0;
+  float r2 = dot(p, p);
+  float glow = exp(-r2 * 2.4) * uDarkMode;
+  // Subtle dreamy indigo-violet-coral nebula aura behind the floating cluster in dark mode
+  vec3 c1 = vec3(0.32, 0.22, 0.78);
+  vec3 c2 = vec3(0.75, 0.24, 0.56);
+  vec3 c3 = vec3(0.14, 0.58, 0.72);
+  vec3 tint = mix(c1, c2, smoothstep(-0.6, 0.7, p.x));
+  tint = mix(tint, c3, smoothstep(-0.7, 0.7, -p.y) * 0.45);
+  gl_FragColor = vec4(tint * glow * 0.34, glow * 0.34);
+}
+`;
 const _neighborScratch = Array.from({ length: MAX_SQUISH_NEIGHBORS }, () => ({
   distSq: Infinity,
   index: -1,
@@ -84,17 +114,30 @@ export function PlushieScene({
   maxCount,
   config,
   backgroundColor,
+  darkMode,
   onSpawnAt,
   onTapRipple,
 }: PlushieSceneProps) {
   const handlesRef = useRef<Map<number, PlushieRuntimeHandle>>(new Map());
   const configRef = useRef(config);
+  const darkModeTargetRef = useRef(darkMode ? 1 : 0);
+  const darkModeSmoothRef = useRef(darkMode ? 1 : 0);
+  const bgRef = useRef<THREE.Color | null>(null);
+  const auraUniformsRef = useRef({ uDarkMode: { value: darkMode ? 1 : 0 } });
   const isFullRef = useRef(plushies.length >= maxCount);
   const reducedMotionRef = useRef(false);
 
   useEffect(() => {
     configRef.current = config;
   }, [config]);
+
+  useEffect(() => {
+    darkModeTargetRef.current = darkMode ? 1 : 0;
+  }, [darkMode]);
+
+  useEffect(() => {
+    _lightBgColor.set(backgroundColor);
+  }, [backgroundColor]);
 
   useEffect(() => {
     isFullRef.current = plushies.length >= maxCount;
@@ -415,6 +458,19 @@ export function PlushieScene({
     const cursor = cursorRef.current;
     const reduceMotion = reducedMotionRef.current;
 
+    // 0. Smoothly transition dark mode factor (background + bot inner glow + dark backdrop aura)
+    const dmAlpha = reduceMotion ? 1 : 1 - Math.exp(-8.5 * dt);
+    darkModeSmoothRef.current = THREE.MathUtils.lerp(
+      darkModeSmoothRef.current,
+      darkModeTargetRef.current,
+      dmAlpha,
+    );
+    const darkFactor = darkModeSmoothRef.current;
+    auraUniformsRef.current.uDarkMode.value = darkFactor;
+    if (bgRef.current) {
+      bgRef.current.copy(_lightBgColor).lerp(_darkBgColor, darkFactor);
+    }
+
     // 1. Smoothly update cursor tracker & 3-sample rolling pointer velocity window
     const prevX = cursor.position.x;
     const prevY = cursor.position.y;
@@ -691,7 +747,7 @@ export function PlushieScene({
       const sz = popScale * Math.sqrt(stretchFactor);
       h.visualGroup.scale.set(sx, sy, sz);
 
-      // 3f. Update cursor indentation & soft rim glow uniforms in mesh-local space
+      // 3f. Update cursor indentation, dark-mode glow, & rim softness uniforms in mesh-local space
       _tmpLocal
         .subVectors(cursor.position, h.worldPos)
         .applyQuaternion(h.invQuat)
@@ -702,33 +758,56 @@ export function PlushieScene({
       uniforms.uCursorIndent.value = cfg.cursorIndent * invMeshScale;
       uniforms.uNeighborSquish.value = cfg.neighborSquish;
       uniforms.uSquishBevel.value = 0.095 * invMeshScale;
-      // Map the softness/glow tuner (0.7..1.0) smoothly onto luminous Fresnel rim glow
+      uniforms.uDarkMode.value = darkFactor;
+      // Map the softness/glow tuner (0.7..1.0) smoothly onto restrained rim & SSS glow
       uniforms.uFresnelStrength.value = THREE.MathUtils.clamp(
-        0.18 + (1.0 - cfg.jellyOpacity) * 1.45 + 0.22,
-        0.18,
-        0.72,
+        0.14 + (1.0 - cfg.jellyOpacity) * 1.35 + 0.14,
+        0.12,
+        0.65,
       );
 
-      // 3g. Find up to 6 closest neighbors for seam flattening + live multi-color bounce (O(N^2), N <= 48)
+      // 3g. Find up to 6 closest touching neighbors for geometric seam flattening
+      //     AND smoothly accumulate ALL nearby neighbors into a flicker-free color bounce field!
       let foundCount = 0;
       for (let k = 0; k < MAX_SQUISH_NEIGHBORS; k++) {
         _neighborScratch[k].distSq = Infinity;
         _neighborScratch[k].index = -1;
       }
 
+      _tmpBounceDir.set(0, 0, 0);
+      let bounceR = 0;
+      let bounceG = 0;
+      let bounceB = 0;
+      let totalBounceW = 0;
+
       for (let j = 0; j < count; j++) {
         if (i === j) continue;
         const other = handles[j];
         const sumR = h.visualRadius + other.visualRadius;
-        // Slightly wider radius (1.5x) so nearby bots softly bounce color even before hard contact;
-        // evalSquish naturally only flattens once vertices cross (planeDist - bevel).
-        const threshold = sumR * 1.5;
         const dx = other.worldPos.x - h.worldPos.x;
         const dy = other.worldPos.y - h.worldPos.y;
         const dz = other.worldPos.z - h.worldPos.z;
         const distSq = dx * dx + dy * dy + dz * dz;
 
-        if (distSq < threshold * threshold && distSq > 1e-6) {
+        // Smooth C2 uncapped color bounce across ALL nearby neighbors (zero 6-slot swap flicker!)
+        const bounceCutoff = sumR * 1.65;
+        if (distSq < bounceCutoff * bounceCutoff && distSq > 1e-6) {
+          const dist = Math.sqrt(distSq);
+          const t = 1 - dist / bounceCutoff;
+          const w = t * t * (3 - 2 * t);
+          const invD = 1 / dist;
+          _tmpBounceDir.x += dx * invD * w;
+          _tmpBounceDir.y += dy * invD * w;
+          _tmpBounceDir.z += dz * invD * w;
+          bounceR += other.bounceColor.r * w;
+          bounceG += other.bounceColor.g * w;
+          bounceB += other.bounceColor.b * w;
+          totalBounceW += w;
+        }
+
+        // Strict touching threshold for geometric seam flattening
+        const squishThreshold = sumR * 1.08;
+        if (distSq < squishThreshold * squishThreshold && distSq > 1e-6) {
           if (foundCount < MAX_SQUISH_NEIGHBORS) {
             _neighborScratch[foundCount].distSq = distSq;
             _neighborScratch[foundCount].index = j;
@@ -761,7 +840,33 @@ export function PlushieScene({
         const ratio = h.visualRadius / (h.visualRadius + other.visualRadius);
         const planeDist = dist * ratio * invMeshScale;
         uniforms.uLocalNeighbors.value[k].set(_tmpDir.x, _tmpDir.y, _tmpDir.z, planeDist);
-        uniforms.uNeighborColors.value[k].copy(other.bounceColor);
+      }
+
+      // Temporally smooth bounce direction, color, and strength so highlights NEVER jump or flicker
+      const bounceLerp = 1 - Math.exp(-5.5 * dt);
+      if (totalBounceW > 1e-4) {
+        _tmpBounceColor.setRGB(
+          bounceR / totalBounceW,
+          bounceG / totalBounceW,
+          bounceB / totalBounceW,
+        );
+        if (_tmpBounceDir.lengthSq() > 1e-5) {
+          _tmpBounceDir.normalize();
+          uniforms.uBounceDir.value.lerp(_tmpBounceDir, bounceLerp);
+        }
+        uniforms.uBounceColor.value.lerp(_tmpBounceColor, bounceLerp);
+        const targetStrength = THREE.MathUtils.clamp(totalBounceW * 0.42, 0, 1);
+        uniforms.uBounceStrength.value = THREE.MathUtils.lerp(
+          uniforms.uBounceStrength.value,
+          targetStrength,
+          bounceLerp,
+        );
+      } else {
+        uniforms.uBounceStrength.value = THREE.MathUtils.lerp(
+          uniforms.uBounceStrength.value,
+          0,
+          bounceLerp,
+        );
       }
 
       // 3h. Reactive 3D Expressions + Varied Floating Moods + Organic Blink Shape Key
@@ -867,8 +972,21 @@ export function PlushieScene({
 
   return (
     <>
-      <color attach="background" args={[backgroundColor]} />
+      <color ref={bgRef} attach="background" args={[darkMode ? '#090a10' : backgroundColor]} />
       <ResponsiveCameraRig container={container} />
+
+      {/* Subtle radial glow backdrop behind the cluster in Dark Mode */}
+      <mesh position={[0, -0.1, -1.75]} renderOrder={-1}>
+        <planeGeometry args={[container.width * 2.2, container.height * 2.0]} />
+        <shaderMaterial
+          vertexShader={DARK_AURA_VERT}
+          fragmentShader={DARK_AURA_FRAG}
+          uniforms={auraUniformsRef.current}
+          transparent
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
 
       {/* Invisible portrait hover, click-drag & tap interaction plane */}
       <mesh

@@ -351,6 +351,163 @@
   flex-shrink: 0;
 }
 
+.plushie-dock-btn-icon {
+  padding: 9px;
+}
+
+/* ============================================================================
+   Dark Mode Theme (translucent dark glass dock, tuner, ripples, empty cue)
+   ============================================================================ */
+.plushie-pit-root[data-theme='dark'] {
+  color: #f4f4f6;
+}
+
+.plushie-pit-root[data-theme='dark'] .plushie-tap-ripple {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.plushie-pit-root[data-theme='dark'] .plushie-empty-frame {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: radial-gradient(
+    circle at 50% 45%,
+    rgba(130, 100, 255, 0.08) 0%,
+    rgba(9, 10, 16, 0) 74%
+  );
+}
+
+.plushie-pit-root[data-theme='dark'] .plushie-empty-text {
+  color: rgba(255, 255, 255, 0.44);
+}
+
+.plushie-pit-root[data-theme='dark'] .plushie-dock {
+  background: rgba(22, 24, 34, 0.72);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.48),
+    0 2px 8px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.plushie-pit-root[data-theme='dark'] .plushie-dock-divider {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.plushie-pit-root[data-theme='dark'] .plushie-counter-badge {
+  background: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.plushie-pit-root[data-theme='dark'] .plushie-counter.is-full .plushie-counter-badge {
+  background: #f4f4f6;
+  color: #090a10;
+}
+
+.plushie-pit-root[data-theme='dark'] .plushie-counter-nums {
+  color: #f4f4f6;
+}
+
+.plushie-pit-root[data-theme='dark'] .plushie-counter-bar {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.plushie-pit-root[data-theme='dark'] .plushie-counter-bar-fill {
+  background: #f4f4f6;
+}
+
+.plushie-pit-root[data-theme='dark'] .plushie-dock-btn {
+  color: #f4f4f6;
+}
+
+.plushie-pit-root[data-theme='dark'] .plushie-dock-btn-subtle {
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.plushie-pit-root[data-theme='dark'] .plushie-dock-btn.is-active {
+  background: #f4f4f6;
+  color: #090a10;
+}
+
+.plushie-pit-root[data-theme='dark'] .plushie-dock-btn:focus-visible {
+  outline-color: #f4f4f6;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .plushie-pit-root[data-theme='dark'] .plushie-dock-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .plushie-pit-root[data-theme='dark'] .plushie-dock-btn.is-active:hover:not(:disabled) {
+    background: #ffffff;
+  }
+
+  .plushie-tuner[data-theme='dark'] .plushie-tuner-reset:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+  }
+
+  .plushie-tuner[data-theme='dark'] .plushie-tuner-close:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+  }
+}
+
+.plushie-tuner[data-theme='dark'] {
+  color: #f4f4f6;
+  background: rgba(22, 24, 34, 0.84);
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, 0.56),
+    0 2px 8px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.plushie-tuner[data-theme='dark'] .plushie-tuner-header {
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+
+.plushie-tuner[data-theme='dark'] .plushie-tuner-title {
+  color: #f4f4f6;
+}
+
+.plushie-tuner[data-theme='dark'] .plushie-tuner-reset {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.plushie-tuner[data-theme='dark'] .plushie-tuner-close {
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.plushie-tuner[data-theme='dark'] .plushie-tuner-group-label,
+.plushie-tuner[data-theme='dark'] .plushie-slider-val {
+  color: rgba(255, 255, 255, 0.52);
+}
+
+.plushie-tuner[data-theme='dark'] .plushie-slider-name {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.plushie-tuner[data-theme='dark'] .plushie-slider-track {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.plushie-tuner[data-theme='dark'] .plushie-slider-indicator {
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.plushie-tuner[data-theme='dark'] .plushie-slider-thumb {
+  background: #ffffff;
+  border-color: #161822;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+
+.plushie-tuner[data-theme='dark'] .plushie-tuner-reset:focus-visible,
+.plushie-tuner[data-theme='dark'] .plushie-tuner-close:focus-visible,
+.plushie-tuner[data-theme='dark'] .plushie-slider-thumb:focus-visible {
+  outline-color: #f4f4f6;
+}
+
 /* Base UI Popover Positioner & Popup (origin-aware, interruptible, never scale(0)) */
 .plushie-tuner-positioner {
   z-index: 30;

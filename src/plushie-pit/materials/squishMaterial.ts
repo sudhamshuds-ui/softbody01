@@ -13,13 +13,18 @@ export interface SquishUniforms {
   /** Contact seam bevel radius in mesh-local space (scales cleanly with meshScale). */
   uSquishBevel: { value: number };
   /**
-   * Each vec4 stores (nx, ny, nz, planeDist) in mesh-local space:
-   * - n = unit vector pointing from this plushie toward the neighbor
-   * - planeDist = signed distance to the midpoint plane along n
+   * Each vec4 stores (nx, ny, nz, planeDist) in mesh-local space for geometric contact flattening.
    */
   uLocalNeighbors: { value: THREE.Vector4[] };
-  /** Bright bounce color of each corresponding neighbor for live inter-bot color bleeding! */
-  uNeighborColors: { value: THREE.Color[] };
+  /**
+   * Temporally-smoothed directional + ambient color bounce accumulated across ALL neighbors
+   * (zero 6-slot swap popping -> zero idle highlight flickering!).
+   */
+  uBounceDir: { value: THREE.Vector3 };
+  uBounceColor: { value: THREE.Color };
+  uBounceStrength: { value: number };
+  /** Smoothly animated dark mode factor (0 = light gallery, 1 = glowing dark mode). */
+  uDarkMode: { value: number };
   /** Rigid face anchor point in mesh-local space so eyes ride the body without cloth warping. */
   uFaceAnchor: { value: THREE.Vector3 };
   uSubsurfaceColor: { value: THREE.Color };
@@ -61,7 +66,6 @@ vec4 evalSquish(vec3 pos, vec3 nrm) {
         float squish = flatAmount * uNeighborSquish;
         p -= nDir * squish;
 
-        // Subtle perpendicular cushion bulge to preserve volume
         vec3 perp = p - nDir * dot(p, nDir);
         float perpLen = length(perp);
         if (perpLen > 0.0001) {
@@ -87,7 +91,6 @@ vec4 evalSquish(vec3 pos, vec3 nrm) {
       vec3 indentDir = normalize(mix(-nrm, awayDir, 0.42));
       p += indentDir * depth;
 
-      // Gentle rim swell around the pressed dimple
       float rim = sin(t * 3.14159265) * (1.0 - t) * uCursorIndent * 0.12 * uCursorActive;
       p += nrm * rim;
 
@@ -103,7 +106,6 @@ const TOON_BODY_VERTEX_SHADER = /* glsl */ `
 ${SQUISH_EVAL_GLSL}
 
 varying vec3 vWorldNormal;
-varying vec3 vLocalNormal;
 varying vec3 vViewDir;
 varying float vLocalY;
 varying float vSquish;
@@ -114,16 +116,16 @@ void main() {
   vec3 displaced = sq.xyz;
   vSquish = sq.w;
 
-  // Gently soften normal near contact seams without ever inverting or creating dark artifacts
+  // Keep shading normals ultra-stable (only tiny soft blend on deep contact) to prevent any idle shimmer
   vec3 smoothN = baseNormal;
-  if (uNeighborSquish > 0.001 && vSquish > 0.001) {
+  if (uNeighborSquish > 0.001 && vSquish > 0.05) {
     float bevel = max(0.02, uSquishBevel);
     for (int i = 0; i < ${MAX_SQUISH_NEIGHBORS}; i++) {
       if (i >= uNeighborCount) break;
       vec4 nb = uLocalNeighbors[i];
       float excess = dot(position, nb.xyz) - (nb.w - bevel);
       if (excess > 0.0) {
-        float w = clamp((excess / (excess + bevel)) * 0.35 * uNeighborSquish, 0.0, 0.38);
+        float w = clamp((excess / (excess + bevel)) * 0.20 * uNeighborSquish, 0.0, 0.22);
         smoothN = normalize(mix(smoothN, nb.xyz, w));
       }
     }
@@ -131,7 +133,6 @@ void main() {
 
   vec4 worldPos = modelMatrix * vec4(displaced, 1.0);
   vWorldNormal = normalize(mat3(modelMatrix) * smoothN);
-  vLocalNormal = smoothN;
   vViewDir = normalize(cameraPosition - worldPos.xyz);
   vLocalY = clamp(position.y, -1.0, 1.0);
 
@@ -148,76 +149,72 @@ uniform vec3 uRimColor;
 uniform vec3 uSubsurfaceColor;
 uniform float uFresnelStrength;
 uniform float uOpacity;
-uniform int uNeighborCount;
-uniform vec4 uLocalNeighbors[${MAX_SQUISH_NEIGHBORS}];
-uniform vec3 uNeighborColors[${MAX_SQUISH_NEIGHBORS}];
+uniform vec3 uBounceDir;
+uniform vec3 uBounceColor;
+uniform float uBounceStrength;
+uniform float uDarkMode;
 
 varying vec3 vWorldNormal;
-varying vec3 vLocalNormal;
 varying vec3 vViewDir;
 varying float vLocalY;
 varying float vSquish;
 
 void main() {
   vec3 N = normalize(vWorldNormal);
-  vec3 NL = normalize(vLocalNormal);
   vec3 V = normalize(vViewDir);
 
-  // 1. Vibrant 3-stop luminous gradient (blends world-up & local-up for smooth continuity)
-  float gradUp = clamp(mix(vLocalY * 0.5 + 0.5, N.y * 0.5 + 0.5, 0.54), 0.0, 1.0);
+  // 1. Rich, saturated 3-stop gradient (deep distinct colors, zero whitewash)
+  float gradUp = clamp(mix(vLocalY * 0.5 + 0.5, N.y * 0.5 + 0.5, 0.55), 0.0, 1.0);
   vec3 gradColor = gradUp < 0.50
     ? mix(uColorBottom, uColorMid, smoothstep(0.0, 0.52, gradUp))
     : mix(uColorMid, uColorTop, smoothstep(0.46, 1.0, gradUp));
 
-  // 2. Soft matte-toon wrap lighting (ZERO harsh specular glare, ZERO black mud!)
-  vec3 keyDir = normalize(vec3(0.32, 0.72, 0.68));
-  float rawNdotL = dot(N, keyDir);
-  float ndotl = rawNdotL * 0.5 + 0.5;
+  // 2. Soft matte-toon lighting ramp (zero harsh specular highlights, zero black mud)
+  vec3 keyDir = normalize(vec3(0.30, 0.72, 0.68));
+  float ndotl = dot(N, keyDir) * 0.5 + 0.5;
 
-  float shadowMask = 1.0 - smoothstep(0.16, 0.54, ndotl);
-  float litBoost = smoothstep(0.60, 0.96, ndotl);
+  float shadowMask = 1.0 - smoothstep(0.18, 0.58, ndotl);
+  float litBoost = smoothstep(0.66, 0.98, ndotl);
 
-  vec3 shaded = mix(gradColor, uShadowColor, shadowMask * 0.42);
-  shaded = mix(shaded, uColorTop * 1.07, litBoost * 0.22);
+  // Deeper velvety core shadow in dark mode for luminous contrast
+  float shadowAmt = mix(0.46, 0.58, uDarkMode);
+  vec3 shaded = mix(gradColor, uShadowColor, shadowMask * shadowAmt);
+  shaded = mix(shaded, uColorTop, litBoost * mix(0.14, 0.22, uDarkMode));
 
-  // 3. Rich Subsurface Scattering (SSS):
-  //    a) Saturated scatter glow right along the soft shadow terminator
-  float terminatorSss = exp(-pow((ndotl - 0.36) * 3.2, 2.0));
-  //    b) Backlit & grazing-angle inner translucency (thin edges glow vibrantly without washing out!)
+  // 3. Controlled, saturation-preserving Subsurface Scattering (SSS)
+  //    Toned down in light mode so colors stay bold & distinct; gently glows in dark mode!
   float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
-  float edgeThin = pow(1.0 - ndotv, 1.9);
-  float backLight = smoothstep(0.12, 0.92, 1.0 - ndotl);
-  float sssGlow = terminatorSss * 0.26 + edgeThin * (0.24 + backLight * 0.24);
+  float terminatorSss = exp(-pow((ndotl - 0.36) * 3.4, 2.0));
+  float edgeThin = pow(1.0 - ndotv, 2.15);
+  float backLight = smoothstep(0.15, 0.90, 1.0 - ndotl);
 
-  shaded += uSubsurfaceColor * (sssGlow * (0.40 + uFresnelStrength * 0.56));
+  float glowScale = clamp(uFresnelStrength, 0.08, 0.70);
+  float lightSss = (terminatorSss * 0.11 + edgeThin * (0.09 + backLight * 0.08)) * (0.55 + glowScale);
+  float darkSss = (terminatorSss * 0.16 + edgeThin * (0.34 + backLight * 0.24)) * (0.75 + glowScale);
+  float sssAmt = mix(lightSss, darkSss, uDarkMode);
 
-  //    c) Silky pastel rim halo around the outer silhouette
-  float fresnelRim = pow(1.0 - ndotv, 2.7);
-  shaded = mix(shaded, uRimColor, clamp(fresnelRim * uFresnelStrength * 0.72, 0.0, 0.46));
+  // Mix softly before adding a touch of radiance so bright hues never clip/desaturate to white
+  shaded = mix(shaded, uSubsurfaceColor, clamp(sssAmt * 0.55, 0.0, 0.34));
+  shaded += uSubsurfaceColor * (sssAmt * mix(0.18, 0.58, uDarkMode));
 
-  // 4. Real-time Multi-Color Neighbor Bounce Lighting!
-  //    Nearby Grok Bots gently bounce their luminous colors onto each other's curved cheeks & seams
-  vec3 bounceAccum = vec3(0.0);
-  float bounceWeight = 0.0;
-  for (int i = 0; i < ${MAX_SQUISH_NEIGHBORS}; i++) {
-    if (i >= uNeighborCount) break;
-    vec4 nb = uLocalNeighbors[i];
-    float facingNb = smoothstep(-0.12, 0.92, dot(NL, nb.xyz));
-    float proximity = 1.0 - smoothstep(0.75, 1.62, nb.w);
-    float w = facingNb * proximity;
-    bounceAccum += uNeighborColors[i] * w;
-    bounceWeight += w;
-  }
-  if (bounceWeight > 0.001) {
-    vec3 avgBounce = bounceAccum / max(bounceWeight, 1.0);
-    float bounceStrength = clamp(bounceWeight * 0.48, 0.0, 0.65);
-    // Blend softly & add luminous subsurface color bleed from neighboring bots
-    shaded = mix(shaded, mix(shaded, avgBounce, 0.58), bounceStrength * 0.75);
-    shaded += avgBounce * (bounceStrength * (0.14 + edgeThin * 0.16));
+  // Subtle rim halo: restrained in light mode, soft glowing lantern edge in dark mode
+  float fresnelRim = pow(1.0 - ndotv, 2.8);
+  float rimAmt = fresnelRim * mix(glowScale * 0.26, glowScale * 0.78 + 0.18, uDarkMode);
+  shaded = mix(shaded, uRimColor, clamp(rimAmt, 0.0, mix(0.20, 0.52, uDarkMode)));
+  // Extra soft emissive edge bloom in dark mode
+  shaded += uRimColor * (fresnelRim * uDarkMode * 0.24);
+
+  // 4. Flicker-free temporally-smoothed neighbor color bounce (computed in world space across ALL neighbors)
+  if (uBounceStrength > 0.001) {
+    float facingBounce = smoothstep(-0.25, 0.90, dot(N, normalize(uBounceDir + vec3(0.0, 0.0001, 0.0))));
+    float bounceMix = uBounceStrength * (0.24 + facingBounce * 0.76);
+    float modeBoost = mix(0.32, 0.48, uDarkMode);
+    shaded = mix(shaded, mix(shaded, uBounceColor, 0.52), clamp(bounceMix * modeBoost, 0.0, 0.42));
+    shaded += uBounceColor * (bounceMix * mix(0.04, 0.14, uDarkMode));
   }
 
-  // 5. Soft colored contact crease warmth (never black!)
-  shaded = mix(shaded, mix(uShadowColor, uSubsurfaceColor, 0.35), vSquish * 0.18);
+  // 5. Soft colored contact crease (never black!)
+  shaded = mix(shaded, uShadowColor, vSquish * 0.18);
 
   gl_FragColor = vec4(shaded, uOpacity);
   #include <tonemapping_fragment>
@@ -252,10 +249,8 @@ const EYE_RIGID_ANCHOR_INJECT = /* glsl */ `
  */
 export function createSquishUniforms(preset: PlushieMaterialPreset): SquishUniforms {
   const neighbors: THREE.Vector4[] = [];
-  const neighborColors: THREE.Color[] = [];
   for (let i = 0; i < MAX_SQUISH_NEIGHBORS; i++) {
     neighbors.push(new THREE.Vector4(0, 1, 0, 10));
-    neighborColors.push(new THREE.Color('#ffffff'));
   }
 
   return {
@@ -267,17 +262,20 @@ export function createSquishUniforms(preset: PlushieMaterialPreset): SquishUnifo
     uNeighborCount: { value: 0 },
     uSquishBevel: { value: 0.095 },
     uLocalNeighbors: { value: neighbors },
-    uNeighborColors: { value: neighborColors },
+    uBounceDir: { value: new THREE.Vector3(0, 1, 0) },
+    uBounceColor: { value: new THREE.Color(preset.color) },
+    uBounceStrength: { value: 0 },
+    uDarkMode: { value: 0 },
     uFaceAnchor: { value: new THREE.Vector3(0, 0.05, 0.94) },
     uSubsurfaceColor: { value: new THREE.Color(preset.subsurfaceColor) },
-    uFresnelStrength: { value: preset.fresnelStrength ?? 0.44 },
+    uFresnelStrength: { value: preset.fresnelStrength ?? 0.32 },
     uOpacity: { value: preset.opacity ?? 1.0 },
   };
 }
 
 /**
- * Creates a bright, luminous matte-toon gradient ShaderMaterial with rich
- * Subsurface Scattering (SSS) and live multi-color neighbor bounce lighting.
+ * Creates a rich, deeply saturated matte-toon gradient ShaderMaterial with
+ * controlled SSS, flicker-free temporal neighbor color bounce, and dark-mode glow.
  */
 export function createToonSquishMaterial(
   preset: PlushieMaterialPreset,
@@ -303,7 +301,10 @@ export function createToonSquishMaterial(
       uNeighborCount: squishUniforms.uNeighborCount,
       uSquishBevel: squishUniforms.uSquishBevel,
       uLocalNeighbors: squishUniforms.uLocalNeighbors,
-      uNeighborColors: squishUniforms.uNeighborColors,
+      uBounceDir: squishUniforms.uBounceDir,
+      uBounceColor: squishUniforms.uBounceColor,
+      uBounceStrength: squishUniforms.uBounceStrength,
+      uDarkMode: squishUniforms.uDarkMode,
       uColorTop: { value: new THREE.Color(g.top) },
       uColorMid: { value: new THREE.Color(g.mid) },
       uColorBottom: { value: new THREE.Color(g.bottom) },

@@ -10,8 +10,10 @@ interface FloatingDockProps {
   count: number;
   maxCount: number;
   autoFilling: boolean;
+  darkMode: boolean;
   config: PhysicsSquishConfig;
   onToggleAutoFill: () => void;
+  onToggleDarkMode: () => void;
   onClear: () => void;
   onChangeConfig: <K extends keyof PhysicsSquishConfig>(
     key: K,
@@ -69,8 +71,10 @@ export function FloatingDock({
   count,
   maxCount,
   autoFilling,
+  darkMode,
   config,
   onToggleAutoFill,
+  onToggleDarkMode,
   onClear,
   onChangeConfig,
   onResetConfig,
@@ -210,7 +214,11 @@ export function FloatingDock({
               collisionPadding={12}
               className="plushie-tuner-positioner"
             >
-              <Popover.Popup id="plushie-tuner-panel" className="plushie-tuner">
+              <Popover.Popup
+                id="plushie-tuner-panel"
+                data-theme={darkMode ? 'dark' : 'light'}
+                className="plushie-tuner"
+              >
                 <header className="plushie-tuner-header">
                   <Popover.Title className="plushie-tuner-title">
                     Physics &amp; Squish Tuner
@@ -249,7 +257,7 @@ export function FloatingDock({
                   </div>
 
                   <div className="plushie-tuner-group">
-                    <div className="plushie-tuner-group-label">Squish &amp; Jelly</div>
+                    <div className="plushie-tuner-group-label">Squish &amp; Glow</div>
                     {squishFields.map((field, idx) => (
                       <TunerSliderRow
                         key={field.key}
@@ -265,6 +273,42 @@ export function FloatingDock({
             </Popover.Positioner>
           </Popover.Portal>
         </Popover.Root>
+
+        {/* Dark / Light Mode Toggle */}
+        <button
+          id="btn-toggle-theme"
+          type="button"
+          className="plushie-dock-btn plushie-dock-btn-icon"
+          onClick={onToggleDarkMode}
+          aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+          aria-pressed={darkMode}
+          title={darkMode ? 'Light mode' : 'Dark mode'}
+        >
+          <span className="plushie-morph-stack" aria-hidden="true">
+            <span className={clsx('plushie-morph-item', !darkMode && 'is-current')}>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                <path
+                  d="M12.9 10.2A5.5 5.5 0 0 1 5.8 3.1a5.5 5.5 0 1 0 7.1 7.1Z"
+                  stroke="currentColor"
+                  strokeWidth="1.45"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
+            <span className={clsx('plushie-morph-item', darkMode && 'is-current')}>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                <circle cx="8" cy="8" r="2.8" stroke="currentColor" strokeWidth="1.45" />
+                <path
+                  d="M8 1.8V3M8 13V14.2M1.8 8H3M13 8H14.2M3.6 3.6L4.5 4.5M11.5 11.5L12.4 12.4M12.4 3.6L11.5 4.5M4.5 11.5L3.6 12.4"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </span>
+          </span>
+        </button>
       </nav>
     </div>
   );

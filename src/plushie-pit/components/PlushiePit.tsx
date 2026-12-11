@@ -51,6 +51,7 @@ export function PlushiePit({
   const [config, setConfig] = useState<PhysicsSquishConfig>(defaultConfig);
   const [plushies, setPlushies] = useState<PlushieInstance[]>([]);
   const [autoFilling, setAutoFilling] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
   const [ripples, setRipples] = useState<TapRipple[]>([]);
 
   const nextIdRef = useRef(1);
@@ -149,11 +150,25 @@ export function PlushiePit({
     setConfig(defaultConfig);
   }, [defaultConfig]);
 
+  const handleToggleDarkMode = useCallback(() => {
+    setDarkMode((prev) => !prev);
+  }, []);
+
+  // Sync page chrome / mobile theme-color seamlessly with dark mode
+  useEffect(() => {
+    const bg = darkMode ? '#090a10' : backgroundColor;
+    document.body.style.backgroundColor = bg;
+    document.documentElement.style.backgroundColor = bg;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', bg);
+  }, [darkMode, backgroundColor]);
+
   return (
     <div
       ref={rootRef}
+      data-theme={darkMode ? 'dark' : 'light'}
       className={clsx('plushie-pit-root', className)}
-      style={{ backgroundColor, ...style }}
+      style={{ backgroundColor: darkMode ? '#090a10' : backgroundColor, ...style }}
     >
       <div className="plushie-pit-canvas-wrap">
         <Canvas
@@ -174,6 +189,7 @@ export function PlushiePit({
               maxCount={maxCount}
               config={config}
               backgroundColor={backgroundColor}
+              darkMode={darkMode}
               onSpawnAt={spawnAt}
               onTapRipple={handleTapRipple}
             />
@@ -204,21 +220,15 @@ export function PlushiePit({
         </p>
       </div>
 
-      {/* Subtle status whisper once full */}
-      <div
-        className={clsx('plushie-status-whisper', isFull && 'is-visible')}
-        aria-hidden={!isFull}
-      >
-        Drag to move · Tap to spread
-      </div>
-
       {showControls && (
         <FloatingDock
           count={plushies.length}
           maxCount={maxCount}
           autoFilling={activeAutoFill}
+          darkMode={darkMode}
           config={config}
           onToggleAutoFill={handleToggleAutoFill}
+          onToggleDarkMode={handleToggleDarkMode}
           onClear={handleClear}
           onChangeConfig={handleChangeConfig}
           onResetConfig={handleResetConfig}
