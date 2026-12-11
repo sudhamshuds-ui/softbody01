@@ -23,19 +23,34 @@ export interface SuperellipsoidShape {
   aspect: [number, number, number];
 }
 
+export type GrokExpression =
+  | 'neutral'
+  | 'squish'
+  | 'surprised'
+  | 'dizzy'
+  | 'sleepy';
+
 /**
- * Phase 3 Blender .glb model descriptor.
- * Ready for drop-in useGLTF loading without changing physics, spawning, or squish systems.
+ * Blender .glb model descriptor.
+ * Preserves authored PBR materials & textures while injecting the live squish shader
+ * and binding reactive 3D expressions (Eyes_Neutral + Blink morph, Squish, Surprised, Dizzy, Sleepy).
  */
 export interface GlbModelSource {
   type: 'glb';
   url: string;
   /** Optional named mesh node inside the GLB scene graph. */
   nodeName?: string;
-  /** Optional uniform scale multiplier to normalize to unit radius. */
+  /** Optional uniform scale multiplier (default 1.0 = unit radius normalized to visualRadius). */
   scale?: number;
   /** Optional initial Euler rotation [x, y, z] in radians. */
   rotationOffset?: [number, number, number];
+  /**
+   * When true (default), preserves each mesh's authored PBR material/textures from the GLB
+   * and patches them with the live vertex squish shader instead of replacing them.
+   */
+  preserveMaterials?: boolean;
+  /** Whether the body responds to the Jelly Translucency slider (e.g., frosted mint jelly). */
+  translucent?: boolean;
 }
 
 export type PlushieGeometrySource = SuperellipsoidShape | GlbModelSource;

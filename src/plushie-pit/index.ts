@@ -13,10 +13,15 @@ export {
   pickWeightedPlushie,
 } from './registry';
 export { getSuperellipsoidGeometry } from './geometry/superellipsoid';
-export { createSquishMaterial } from './materials/squishMaterial';
+export {
+  createSquishMaterial,
+  createSquishUniforms,
+  patchMaterialWithSquish,
+} from './materials/squishMaterial';
 export type {
   ContainerDimensions,
   GlbModelSource,
+  GrokExpression,
   PhysicsSquishConfig,
   PlushieDefinition,
   PlushieGeometrySource,

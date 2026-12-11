@@ -8,6 +8,7 @@ import { getPlushieById } from '../registry';
 import type {
   ContainerDimensions,
   CursorTracker,
+  GrokExpression,
   PhysicsSquishConfig,
   PlushieDefinition,
   PlushieInstance,
@@ -35,6 +36,11 @@ const _tmpForce = new THREE.Vector3();
 const _tmpTorque = new THREE.Vector3();
 const _tmpCursorDelta = new THREE.Vector3();
 const _tmpGrabTarget = new THREE.Vector3();
+const _tmpForward = new THREE.Vector3();
+const _tmpUp = new THREE.Vector3();
+const _tmpCross = new THREE.Vector3();
+const _worldForward = new THREE.Vector3(0, 0, 1);
+const _worldUp = new THREE.Vector3(0, 1, 0);
 const _neighborScratch = Array.from({ length: MAX_SQUISH_NEIGHBORS }, () => ({
   distSq: Infinity,
   index: -1,
@@ -177,6 +183,11 @@ export function PlushieScene({
           true,
         );
         h.squashVelocity += 3.0 * falloff;
+        // Immediate expressive surprise/squish pop on tap spread!
+        if (falloff > 0.22) {
+          h.currentExpr = falloff > 0.62 ? 'squish' : 'surprised';
+          h.exprHoldUntil = performance.now() * 0.001 + 0.55;
+        }
       } catch {
         // Ignore bodies in teardown
       }
@@ -458,11 +469,12 @@ export function PlushieScene({
     const dragClusterRadius = 2.0;
     const dragClusterRadiusSq = dragClusterRadius * dragClusterRadius;
 
-    // 3. Per-plushie zero-G forces, turbulence, drag, squash & stretch, and squish uniforms
+    // 3. Per-plushie zero-G forces, turbulence, drag, squash & stretch, squish uniforms, and reactive expressions
     for (let i = 0; i < count; i++) {
       const h = handles[i];
-      const uniforms = h.material.userData.squishUniforms;
+      const uniforms = h.squishUniforms;
       const mass = Math.max(0.15, h.body.mass());
+      const invMeshScale = 1 / Math.max(0.05, h.meshScale);
 
       // 3a. Cozy inward packing pull toward exact zero-G portrait center (0, 0, 0)
       _tmpForce.set(
@@ -493,14 +505,32 @@ export function PlushieScene({
         _tmpForce.z += windZ * effectiveTurbulence * 0.55;
 
         // Gentle continuous swirl torque so they slowly turn and catch highlights
-        const swirlTx = Math.sin(nowSec * 0.62 + phase * 1.3) * 0.055 * effectiveTurbulence;
-        const swirlTy = Math.cos(nowSec * 0.54 + phase * 0.85) * 0.065 * effectiveTurbulence;
-        const swirlTz = Math.sin(nowSec * 0.48 - phase * 1.1) * 0.05 * effectiveTurbulence;
+        const swirlTx = Math.sin(nowSec * 0.62 + phase * 1.3) * 0.045 * effectiveTurbulence;
+        const swirlTy = Math.cos(nowSec * 0.54 + phase * 0.85) * 0.055 * effectiveTurbulence;
+        const swirlTz = Math.sin(nowSec * 0.48 - phase * 1.1) * 0.04 * effectiveTurbulence;
         h.body.applyTorqueImpulse(
           {
             x: swirlTx * mass * dt,
             y: swirlTy * mass * dt,
             z: swirlTz * mass * dt,
+          },
+          true,
+        );
+      }
+
+      // 3b-2. Very gentle self-righting front-bias torque so bots softly drift back
+      // toward showing their expressive faces to the viewer without fighting tumbles/spins
+      {
+        _tmpForward.set(0, 0, 1).applyQuaternion(h.worldQuat);
+        _tmpCross.crossVectors(_tmpForward, _worldForward);
+        const frontStrength = 0.24;
+        _tmpUp.set(0, 1, 0).applyQuaternion(h.worldQuat);
+        const upAlignZ = _tmpUp.x * _worldUp.y - _tmpUp.y * _worldUp.x;
+        h.body.applyTorqueImpulse(
+          {
+            x: _tmpCross.x * frontStrength * mass * dt,
+            y: _tmpCross.y * frontStrength * mass * dt,
+            z: (_tmpCross.z * frontStrength + upAlignZ * 0.14) * mass * dt,
           },
           true,
         );
@@ -662,22 +692,32 @@ export function PlushieScene({
       const sz = popScale * Math.sqrt(stretchFactor);
       h.visualGroup.scale.set(sx, sy, sz);
 
-      // 3f. Update cursor indentation & jelly opacity uniforms in plushie local space
-      _tmpLocal.subVectors(cursor.position, h.worldPos).applyQuaternion(h.invQuat);
+      // 3f. Update cursor indentation & jelly opacity uniforms in mesh-local space
+      _tmpLocal
+        .subVectors(cursor.position, h.worldPos)
+        .applyQuaternion(h.invQuat)
+        .multiplyScalar(invMeshScale);
       uniforms.uLocalCursorPos.value.copy(_tmpLocal);
       uniforms.uCursorActive.value = cursor.activity * (1 + cursor.pokePulse * 0.45);
-      uniforms.uCursorRadius.value = h.visualRadius * 2.15;
-      uniforms.uCursorIndent.value = cfg.cursorIndent;
+      uniforms.uCursorRadius.value = h.visualRadius * 2.15 * invMeshScale;
+      uniforms.uCursorIndent.value = cfg.cursorIndent * invMeshScale;
       uniforms.uNeighborSquish.value = cfg.neighborSquish;
-      const baseOp = h.material.userData.baseOpacity ?? 0.9;
-      h.material.opacity = THREE.MathUtils.clamp(
-        baseOp * (cfg.jellyOpacity / 0.9),
-        0.66,
-        0.98,
-      );
+      uniforms.uSquishBevel.value = 0.095 * invMeshScale;
+
+      const tMats = h.translucentMaterials;
+      for (let mIdx = 0; mIdx < tMats.length; mIdx++) {
+        const mat = tMats[mIdx] as THREE.MeshStandardMaterial;
+        const baseOp = (mat.userData?.baseOpacity as number | undefined) ?? 0.9;
+        mat.opacity = THREE.MathUtils.clamp(
+          baseOp * (cfg.jellyOpacity / 0.9),
+          0.66,
+          0.98,
+        );
+      }
 
       // 3g. Find up to 6 closest touching neighbors for seam flattening (O(N^2), N <= 48)
       let foundCount = 0;
+      let tightPressCount = 0;
       for (let k = 0; k < MAX_SQUISH_NEIGHBORS; k++) {
         _neighborScratch[k].distSq = Infinity;
         _neighborScratch[k].index = -1;
@@ -694,6 +734,9 @@ export function PlushieScene({
         const distSq = dx * dx + dy * dy + dz * dz;
 
         if (distSq < threshold * threshold && distSq > 1e-6) {
+          if (distSq < sumR * sumR * 0.84) {
+            tightPressCount++;
+          }
           if (foundCount < MAX_SQUISH_NEIGHBORS) {
             _neighborScratch[foundCount].distSq = distSq;
             _neighborScratch[foundCount].index = j;
@@ -724,8 +767,106 @@ export function PlushieScene({
           .normalize();
 
         const ratio = h.visualRadius / (h.visualRadius + other.visualRadius);
-        const planeDist = dist * ratio;
+        const planeDist = dist * ratio * invMeshScale;
         uniforms.uLocalNeighbors.value[k].set(_tmpDir.x, _tmpDir.y, _tmpDir.z, planeDist);
+      }
+
+      // 3h. Reactive 3D Expressions + Organic Blink Shape Key
+      const rig = h.expressionRigRef.current;
+      if (rig) {
+        const av = h.body.angvel();
+        const angSpeed = Math.hypot(av.x, av.y, av.z);
+        const isGrabbed = cursor.isDragging && cursor.grabbedId === h.id;
+        const isPoked = cursor.activity > 0.18 && cursorProximity > 0.42;
+
+        if (isGrabbed || isPoked || speedMag > 0.75 || impactMag > 0.45) {
+          h.stillSeconds = 0;
+        } else {
+          h.stillSeconds += dt;
+        }
+
+        let desiredExpr: GrokExpression = h.currentExpr;
+        let holdDur = 0;
+
+        if (age < 0.55) {
+          // Adorable wide-eyed pop-in reaction
+          desiredExpr = 'surprised';
+          holdDur = 0.25;
+        } else if (isGrabbed || isPoked) {
+          // Tight squeezed > < face when pressed, poked, or dragged
+          desiredExpr = 'squish';
+          holdDur = 0.28;
+        } else if (angSpeed > 3.8 || impactMag > 2.05) {
+          // Dizzy X X face when spinning fast or after a strong bounce
+          desiredExpr = 'dizzy';
+          holdDur = 0.85;
+        } else if (speedMag > 2.65) {
+          // Wide O O face when flung fast across the cavity
+          desiredExpr = 'surprised';
+          holdDur = 0.45;
+        } else if (tightPressCount >= 3 && cfg.neighborSquish > 0.45) {
+          // Cozy squished > < face when packed tightly between 3+ friends
+          desiredExpr = 'squish';
+          holdDur = 0.35;
+        } else if (nowSec >= h.exprHoldUntil) {
+          // Calm state: ~35% of long-resting bots drift into cozy sleepy - - eyes
+          if (h.stillSeconds > 6.5 && h.id % 3 === 0) {
+            desiredExpr = 'sleepy';
+          } else {
+            desiredExpr = 'neutral';
+          }
+        }
+
+        // Priority override for high-intensity events even during an active hold
+        const isUrgent =
+          isGrabbed ||
+          isPoked ||
+          desiredExpr === 'dizzy' ||
+          (desiredExpr === 'surprised' && (age < 0.55 || speedMag > 2.65));
+
+        if (desiredExpr !== h.currentExpr && (isUrgent || nowSec >= h.exprHoldUntil)) {
+          h.currentExpr = desiredExpr;
+          if (holdDur > 0) {
+            h.exprHoldUntil = Math.max(h.exprHoldUntil, nowSec + holdDur);
+          }
+        }
+
+        const activeExpr = h.currentExpr;
+        if (rig.neutral) rig.neutral.visible = activeExpr === 'neutral';
+        if (rig.squish) rig.squish.visible = activeExpr === 'squish';
+        if (rig.surprised) rig.surprised.visible = activeExpr === 'surprised';
+        if (rig.dizzy) rig.dizzy.visible = activeExpr === 'dizzy';
+        if (rig.sleepy) rig.sleepy.visible = activeExpr === 'sleepy';
+
+        // Smooth organic blinking on Eyes_Neutral via the Blender Blink Shape Key
+        if (
+          activeExpr === 'neutral' &&
+          rig.neutral &&
+          rig.blinkIndex >= 0 &&
+          rig.neutral.morphTargetInfluences
+        ) {
+          const blinkDur = 0.16;
+          if (h.blinkStart < 0 && nowSec >= h.nextBlinkAt) {
+            h.blinkStart = nowSec;
+          }
+          if (h.blinkStart >= 0) {
+            const elapsed = nowSec - h.blinkStart;
+            if (elapsed >= blinkDur) {
+              rig.neutral.morphTargetInfluences[rig.blinkIndex] = 0;
+              h.blinkStart = -1;
+              // Occasional cute double-blink (18% chance), otherwise 2.4s..5.8s interval
+              const quickDouble = Math.sin(h.id * 12.9898 + nowSec * 4.1) > 0.82;
+              h.nextBlinkAt = nowSec + (quickDouble ? 0.22 : 2.4 + Math.random() * 3.4);
+            } else {
+              // Smooth sin(pi * t) blink envelope
+              rig.neutral.morphTargetInfluences[rig.blinkIndex] = Math.sin(
+                (elapsed / blinkDur) * Math.PI,
+              );
+            }
+          } else {
+            rig.neutral.morphTargetInfluences[rig.blinkIndex] = 0;
+          }
+        }
       }
     }
   });
