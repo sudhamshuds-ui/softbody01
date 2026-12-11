@@ -548,45 +548,105 @@ export function PlushieScene({
     const dragClusterRadius = 2.0;
     const dragClusterRadiusSq = dragClusterRadius * dragClusterRadius;
 
-    // 3. Per-plushie zero-G forces, turbulence, drag, squash & stretch, squish uniforms, and reactive expressions
+    // Dual wandering counter-rotating eddies (upper & lower portrait cavity) so the 48 bots
+    // ride figure-8 currents across the full box and bounce off the walls rather than spinning as one clump
+    const eddyShiftX = Math.sin(nowSec * 0.31) * 0.85;
+    const eddyShiftY = Math.cos(nowSec * 0.23) * 0.45;
+    const topEddyX = eddyShiftX;
+    const topEddyY = 1.35 + eddyShiftY;
+    const botEddyX = -eddyShiftX;
+    const botEddyY = -1.35 - eddyShiftY;
+    // Smoothly reverses eddy circulation over ~24s so motion stays organic and alive
+    const swirlSign = Math.sin(nowSec * 0.26);
+    const swirlEnvelope =
+      (swirlSign >= 0 ? 1 : -1) * (0.48 + 0.52 * Math.abs(swirlSign));
+
+    // 3. Per-plushie zero-G forces, swirling currents, drag, squash & stretch, squish uniforms, and reactive expressions
     for (let i = 0; i < count; i++) {
       const h = handles[i];
       const uniforms = h.squishUniforms;
       const mass = Math.max(0.15, h.body.mass());
       const invMeshScale = 1 / Math.max(0.05, h.meshScale);
+      const lvInit = h.body.linvel();
+      _tmpVel.set(lvInit.x, lvInit.y, lvInit.z);
 
-      // 3a. Cozy inward packing pull toward exact zero-G portrait center (0, 0, 0)
+      // 3a. Feather-light centering whisper (lets bots reach & bounce off the invisible walls)
+      // while keeping Z softly centered in the camera's focal plane
       _tmpForce.set(
-        -h.worldPos.x * cfg.cozyPull * 0.58,
-        -h.worldPos.y * cfg.cozyPull * 0.50,
-        -h.worldPos.z * cfg.cozyPull * 1.12,
+        -h.worldPos.x * cfg.cozyPull * 0.26,
+        -h.worldPos.y * cfg.cozyPull * 0.22,
+        -h.worldPos.z * Math.max(0.35, cfg.cozyPull) * 0.85,
       );
 
-      // 3b. Continuous ambient wind / zero-G turbulence (softened under reduced motion)
-      const effectiveTurbulence = reduceMotion ? cfg.turbulence * 0.15 : cfg.turbulence;
+      // 3b. Active zero-G dual-eddy figure-8 currents + buoyant drift + cruise governor
+      const effectiveTurbulence = reduceMotion ? cfg.turbulence * 0.12 : cfg.turbulence;
       if (effectiveTurbulence > 0.001) {
         const phase = h.id * 1.6180339;
-        const px = h.worldPos.x * 0.65;
-        const py = h.worldPos.y * 0.65;
+        const px = h.worldPos.x * 0.55;
+        const py = h.worldPos.y * 0.48;
         const pz = h.worldPos.z * 0.85;
 
-        const windX =
-          Math.sin(nowSec * 0.85 + py + phase) * 0.62 +
-          Math.cos(nowSec * 1.45 - pz + phase * 0.7) * 0.38;
-        const windY =
-          Math.cos(nowSec * 0.78 + px + phase * 1.13) * 0.62 +
-          Math.sin(nowSec * 1.32 + pz - phase * 0.5) * 0.38;
-        const windZ =
-          Math.sin(nowSec * 0.92 + px - py + phase * 0.9) * 0.42;
+        // 1) Upper eddy (swirlEnvelope) + lower counter-eddy (-swirlEnvelope) -> figure-8 jet streams
+        const tdx = h.worldPos.x - topEddyX;
+        const tdy = h.worldPos.y - topEddyY;
+        const tDist = Math.hypot(tdx, tdy) + 0.55;
+        const tWeight = 1 / (1 + (tDist * tDist) * 0.14);
 
-        _tmpForce.x += windX * effectiveTurbulence * 0.95;
-        _tmpForce.y += windY * effectiveTurbulence * 0.95;
-        _tmpForce.z += windZ * effectiveTurbulence * 0.55;
+        const bdx = h.worldPos.x - botEddyX;
+        const bdy = h.worldPos.y - botEddyY;
+        const bDist = Math.hypot(bdx, bdy) + 0.55;
+        const bWeight = 1 / (1 + (bDist * bDist) * 0.14);
 
-        // Gentle continuous swirl torque so they slowly turn and catch highlights
-        const swirlTx = Math.sin(nowSec * 0.62 + phase * 1.3) * 0.045 * effectiveTurbulence;
-        const swirlTy = Math.cos(nowSec * 0.54 + phase * 0.85) * 0.055 * effectiveTurbulence;
-        const swirlTz = Math.sin(nowSec * 0.48 - phase * 1.1) * 0.04 * effectiveTurbulence;
+        const eddyX =
+          ((-tdy / tDist) * tWeight + (bdy / bDist) * bWeight) * swirlEnvelope;
+        const eddyY =
+          ((tdx / tDist) * tWeight + (-bdx / bDist) * bWeight) * swirlEnvelope;
+
+        // 2) Individual buoyant drift waves so neighbors diverge and trade places continuously
+        const waveX =
+          Math.sin(nowSec * 0.92 + py * 1.25 + phase * 0.7) * 0.68 +
+          Math.cos(nowSec * 1.48 - pz + phase * 1.1) * 0.38;
+        const waveY =
+          Math.cos(nowSec * 0.84 + px * 1.25 + phase * 0.85) * 0.68 +
+          Math.sin(nowSec * 1.36 + pz - phase * 0.95) * 0.38;
+        const waveZ =
+          Math.sin(nowSec * 1.02 + px - py + phase * 0.9) * 0.52;
+
+        // 3) Gentle inner-core decompression when cozyPull is low so bots spread out to the walls
+        let radialX = 0;
+        let radialY = 0;
+        if (cfg.cozyPull < 1.2) {
+          const coreDist = Math.hypot(h.worldPos.x, h.worldPos.y);
+          if (coreDist > 0.04 && coreDist < 1.55) {
+            const spread = (1 - coreDist / 1.55) * (1 - cfg.cozyPull / 1.2) * 0.52;
+            radialX = (h.worldPos.x / coreDist) * spread;
+            radialY = (h.worldPos.y / coreDist) * spread;
+          }
+        }
+
+        const curX = eddyX * 0.95 + waveX * 0.72 + radialX;
+        const curY = eddyY * 0.95 + waveY * 0.72 + radialY;
+        const curZ = waveZ * 0.52;
+
+        // 4) Soft cruise-speed envelope: lift stalled bots gently, ease off fast bots so motion stays smooth & buoyant
+        const curSpeed = _tmpVel.length();
+        const speedGain =
+          curSpeed < 0.95
+            ? 1.0 + (0.95 - curSpeed) * 0.95
+            : curSpeed > 2.35
+              ? Math.max(0.18, 1.0 - (curSpeed - 2.35) * 0.45)
+              : 1.0;
+
+        _tmpForce.x += curX * effectiveTurbulence * 0.92 * speedGain;
+        _tmpForce.y += curY * effectiveTurbulence * 0.92 * speedGain;
+        _tmpForce.z += curZ * effectiveTurbulence * 0.55 * speedGain;
+
+        // Playful gentle tumbling torque so they roll, bob, and catch light as they swirl
+        const swirlTx = Math.sin(nowSec * 0.82 + phase * 1.3) * 0.075 * effectiveTurbulence;
+        const swirlTy = Math.cos(nowSec * 0.72 + phase * 0.85) * 0.085 * effectiveTurbulence;
+        const swirlTz =
+          (swirlEnvelope * 0.035 + Math.sin(nowSec * 0.65 - phase * 1.1) * 0.055) *
+          effectiveTurbulence;
         h.body.applyTorqueImpulse(
           {
             x: swirlTx * mass * dt,
@@ -602,14 +662,14 @@ export function PlushieScene({
       {
         _tmpForward.set(0, 0, 1).applyQuaternion(h.worldQuat);
         _tmpCross.crossVectors(_tmpForward, _worldForward);
-        const frontStrength = 0.24;
+        const frontStrength = 0.22;
         _tmpUp.set(0, 1, 0).applyQuaternion(h.worldQuat);
         const upAlignZ = _tmpUp.x * _worldUp.y - _tmpUp.y * _worldUp.x;
         h.body.applyTorqueImpulse(
           {
             x: _tmpCross.x * frontStrength * mass * dt,
             y: _tmpCross.y * frontStrength * mass * dt,
-            z: (_tmpCross.z * frontStrength + upAlignZ * 0.14) * mass * dt,
+            z: (_tmpCross.z * frontStrength + upAlignZ * 0.12) * mass * dt,
           },
           true,
         );
@@ -617,8 +677,6 @@ export function PlushieScene({
 
       // 3c. Cursor interaction: Click-Drag (direct 1:1 move) vs Hover (push & stir)
       let cursorProximity = 0;
-      const lv = h.body.linvel();
-      _tmpVel.set(lv.x, lv.y, lv.z);
 
       if (cursor.isDragging && cursor.activity > 0.05) {
         if (cursor.grabbedId === h.id) {

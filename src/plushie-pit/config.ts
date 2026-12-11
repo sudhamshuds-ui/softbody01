@@ -12,10 +12,10 @@ export const DEFAULT_BACKGROUND = '#f6f5f2';
 
 export const DEFAULT_PHYSICS_SQUISH_CONFIG: PhysicsSquishConfig = {
   gravity: 0,
-  turbulence: 1.35,
-  linearDamping: 2.35,
-  angularDamping: 2.4,
-  cozyPull: 3.4,
+  turbulence: 2.6,
+  linearDamping: 0.48,
+  angularDamping: 0.9,
+  cozyPull: 0.18,
   cursorPush: 6.2,
   cursorIndent: 0.18,
   neighborSquish: 0.86,
@@ -36,10 +36,10 @@ export interface TunerField {
 export const TUNER_FIELDS: TunerField[] = [
   {
     key: 'turbulence',
-    label: 'Float & Drift',
+    label: 'Float & Swirl',
     group: 'physics',
     min: 0,
-    max: 3.5,
+    max: 4.5,
     step: 0.05,
     format: (v) => v.toFixed(2),
   },
@@ -47,10 +47,10 @@ export const TUNER_FIELDS: TunerField[] = [
     key: 'linearDamping',
     label: 'Balloon Damping',
     group: 'physics',
-    min: 0.6,
+    min: 0.2,
     max: 6.0,
-    step: 0.1,
-    format: (v) => v.toFixed(1),
+    step: 0.05,
+    format: (v) => v.toFixed(2),
   },
   {
     key: 'cozyPull',
@@ -58,8 +58,8 @@ export const TUNER_FIELDS: TunerField[] = [
     group: 'physics',
     min: 0,
     max: 7.0,
-    step: 0.1,
-    format: (v) => v.toFixed(1),
+    step: 0.05,
+    format: (v) => v.toFixed(2),
   },
   {
     key: 'cursorPush',
