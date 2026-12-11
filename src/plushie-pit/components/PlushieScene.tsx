@@ -873,51 +873,70 @@ export function PlushieScene({
         );
       }
 
-      // 3h. Reactive 3D Expressions + Varied Floating Moods + Organic Blink Shape Key
+      // 3h. Reactive 3D Expressions (11 shapes) + Varied Floating Moods + Organic Blink
       const rig = h.expressionRigRef.current;
       if (rig) {
         const av = h.body.angvel();
         const angSpeed = Math.hypot(av.x, av.y, av.z);
         const isGrabbed = cursor.isDragging && cursor.grabbedId === h.id;
-        // Only trigger > < squish from direct close hover/poke (not passive neighbor touching!)
-        const isPoked = cursor.activity > 0.2 && cursorProximity > 0.52;
+        // Direct close poke vs gentle petting hover
+        const isPoked = cursor.activity > 0.25 && cursorProximity > 0.56;
+        const isPetted = cursor.activity > 0.25 && cursorProximity > 0.24 && !isPoked;
 
-        // Gently cycle each bot's ambient floating mood every 5..11s for lively variety
+        // Gently cycle each bot's ambient floating mood every 4.5..10.5s for rich character variety
         if (nowSec >= h.nextIdleMoodAt) {
           const r = Math.random();
-          if (r < 0.54) {
+          if (r < 0.28) {
             h.idleExpr = 'neutral';
-          } else if (r < 0.74) {
+          } else if (r < 0.45) {
+            h.idleExpr = 'happy';
+          } else if (r < 0.58) {
+            h.idleExpr = 'wink';
+          } else if (r < 0.69) {
+            h.idleExpr = 'heart';
+          } else if (r < 0.79) {
+            h.idleExpr = 'sparkle';
+          } else if (r < 0.88) {
             h.idleExpr = 'sleepy';
-          } else if (r < 0.90) {
-            h.idleExpr = 'surprised';
+          } else if (r < 0.94) {
+            h.idleExpr = 'fierce';
           } else {
-            h.idleExpr = 'squish';
+            h.idleExpr = 'surprised';
           }
-          h.nextIdleMoodAt = nowSec + 5.0 + Math.random() * 6.5;
+          h.nextIdleMoodAt = nowSec + 4.5 + Math.random() * 6.0;
         }
 
         let desiredExpr: GrokExpression = h.currentExpr;
         let holdDur = 0;
 
-        if (age < 0.45) {
-          // Cute wide-eyed pop-in reaction
-          desiredExpr = 'surprised';
-          holdDur = 0.25;
-        } else if (isGrabbed || isPoked) {
-          // Tight squeezed > < face when grabbed or directly poked by cursor
+        if (age < 0.52) {
+          // Big starry or wide-eyed pop-in reaction
+          desiredExpr = h.id % 2 === 0 ? 'sparkle' : 'surprised';
+          holdDur = 0.35;
+        } else if (isGrabbed) {
+          // Squeezed > < or cheeky fierce when picked up
+          desiredExpr = h.id % 3 === 0 ? 'fierce' : 'squish';
+          holdDur = 0.28;
+        } else if (isPoked) {
           desiredExpr = 'squish';
-          holdDur = 0.26;
-        } else if (angSpeed > 4.0 || impactMag > 2.25) {
-          // Dizzy X X face when spinning fast or after a strong bounce
-          desiredExpr = 'dizzy';
-          holdDur = 0.85;
-        } else if (speedMag > 2.8) {
-          // Wide O O face when flung fast across the cavity
-          desiredExpr = 'surprised';
+          holdDur = 0.25;
+        } else if (angSpeed > 3.6) {
+          // Big hypnotic @ @ spirals (or X X dizzy) when spinning fast
+          desiredExpr = h.id % 3 === 0 ? 'dizzy' : 'spiral';
+          holdDur = 0.9;
+        } else if (impactMag > 2.2) {
+          // Feisty fierce or dizzy X X after a strong bump / tap spread
+          desiredExpr = h.id % 2 === 0 ? 'fierce' : 'dizzy';
+          holdDur = 0.7;
+        } else if (speedMag > 2.6) {
+          // Wide O O or sparkle when flung fast across the cavity
+          desiredExpr = h.id % 3 === 0 ? 'sparkle' : 'surprised';
+          holdDur = 0.45;
+        } else if (isPetted && nowSec >= h.exprHoldUntil) {
+          // Gentle hover petting turns bots into big hearts or happy arcs
+          desiredExpr = h.id % 2 === 0 ? 'heart' : 'happy';
           holdDur = 0.45;
         } else if (nowSec >= h.exprHoldUntil) {
-          // Peaceful floating state: show each bot's varied ambient mood (never stuck on > <!)
           desiredExpr = h.idleExpr;
         }
 
@@ -925,7 +944,10 @@ export function PlushieScene({
           isGrabbed ||
           isPoked ||
           desiredExpr === 'dizzy' ||
-          (desiredExpr === 'surprised' && (age < 0.45 || speedMag > 2.8));
+          desiredExpr === 'spiral' ||
+          (desiredExpr === 'fierce' && impactMag > 2.2) ||
+          ((desiredExpr === 'surprised' || desiredExpr === 'sparkle') &&
+            (age < 0.52 || speedMag > 2.6));
 
         if (desiredExpr !== h.currentExpr && (isUrgent || nowSec >= h.exprHoldUntil)) {
           h.currentExpr = desiredExpr;
@@ -940,6 +962,12 @@ export function PlushieScene({
         if (rig.surprised) rig.surprised.visible = activeExpr === 'surprised';
         if (rig.dizzy) rig.dizzy.visible = activeExpr === 'dizzy';
         if (rig.sleepy) rig.sleepy.visible = activeExpr === 'sleepy';
+        if (rig.happy) rig.happy.visible = activeExpr === 'happy';
+        if (rig.heart) rig.heart.visible = activeExpr === 'heart';
+        if (rig.sparkle) rig.sparkle.visible = activeExpr === 'sparkle';
+        if (rig.spiral) rig.spiral.visible = activeExpr === 'spiral';
+        if (rig.fierce) rig.fierce.visible = activeExpr === 'fierce';
+        if (rig.wink) rig.wink.visible = activeExpr === 'wink';
 
         // Smooth organic blinking on Eyes_Neutral via the Blender Blink Shape Key
         if (

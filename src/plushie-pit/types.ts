@@ -28,7 +28,13 @@ export type GrokExpression =
   | 'squish'
   | 'surprised'
   | 'dizzy'
-  | 'sleepy';
+  | 'sleepy'
+  | 'happy'
+  | 'heart'
+  | 'sparkle'
+  | 'spiral'
+  | 'fierce'
+  | 'wink';
 
 /**
  * Blender .glb model descriptor.

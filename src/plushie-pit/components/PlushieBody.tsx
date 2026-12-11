@@ -2,6 +2,7 @@ import { Suspense, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useGLTF } from '@react-three/drei';
 import { BallCollider, RigidBody, type RapierRigidBody } from '@react-three/rapier';
+import { getExtraExpressionGeometry, type ExtraGrokExpression } from '../geometry/expressions';
 import { getSuperellipsoidGeometry } from '../geometry/superellipsoid';
 import {
   createRigidEyeMaterial,
@@ -24,8 +25,23 @@ export interface ExpressionRig {
   surprised?: THREE.Mesh;
   dizzy?: THREE.Mesh;
   sleepy?: THREE.Mesh;
+  happy?: THREE.Mesh;
+  heart?: THREE.Mesh;
+  sparkle?: THREE.Mesh;
+  spiral?: THREE.Mesh;
+  fierce?: THREE.Mesh;
+  wink?: THREE.Mesh;
   blinkIndex: number;
 }
+
+const EXTRA_EXPRESSIONS: ExtraGrokExpression[] = [
+  'happy',
+  'heart',
+  'sparkle',
+  'spiral',
+  'fierce',
+  'wink',
+];
 
 export interface PlushieRuntimeHandle {
   id: number;
@@ -66,13 +82,16 @@ interface PlushieBodyProps {
 }
 
 function pickInitialIdleMood(id: number): GrokExpression {
-  // Varied joyful baseline when bots float around peacefully:
-  // ~55% classic blinking pills, ~18% cozy sleepy, ~17% wide curious, ~10% cheeky squish
+  // Expressive, varied character-sheet baseline across the floating cluster
   const r = ((id * 37 + 13) % 100) / 100;
-  if (r < 0.55) return 'neutral';
-  if (r < 0.73) return 'sleepy';
-  if (r < 0.90) return 'surprised';
-  return 'squish';
+  if (r < 0.30) return 'neutral';
+  if (r < 0.46) return 'happy';
+  if (r < 0.58) return 'wink';
+  if (r < 0.69) return 'heart';
+  if (r < 0.79) return 'sparkle';
+  if (r < 0.88) return 'sleepy';
+  if (r < 0.94) return 'fierce';
+  return 'surprised';
 }
 
 function GlbPlushieMesh({
@@ -145,6 +164,22 @@ function GlbPlushieMesh({
 
       mesh.material = isEye ? eyeMaterial : bodyMaterial;
     });
+
+    // Attach 6 bold procedural 3D expression meshes aligned to the exact GLB face anchor
+    const eyeParent = rig.neutral?.parent ?? root;
+    const zAdjust = anchorCenter.z - 0.92;
+    const yAdjust = anchorCenter.y - 0.06;
+    for (const expr of EXTRA_EXPRESSIONS) {
+      const geo = getExtraExpressionGeometry(expr);
+      const extraMesh = new THREE.Mesh(geo, eyeMaterial);
+      extraMesh.name = `Eyes_${expr}`;
+      extraMesh.position.set(0, yAdjust, zAdjust);
+      extraMesh.castShadow = false;
+      extraMesh.receiveShadow = false;
+      extraMesh.visible = false;
+      eyeParent.add(extraMesh);
+      rig[expr] = extraMesh;
+    }
 
     squishUniforms.uFaceAnchor.value.copy(anchorCenter);
 
