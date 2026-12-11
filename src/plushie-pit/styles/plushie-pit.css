@@ -88,19 +88,23 @@
 }
 
 .plushie-empty-frame {
-  width: min(332px, 60vw);
-  aspect-ratio: 5.4 / 6.4;
-  border-radius: 30px;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: var(--plushie-cavity-w, min(468px, 72vw));
+  height: var(--plushie-cavity-h, min(556px, 68vh));
+  padding-bottom: clamp(22px, 6%, 44px);
+  box-sizing: border-box;
+  border-radius: 32px;
   border: 1.5px dashed rgba(28, 25, 23, 0.14);
   background: transparent;
-  transform: translateY(-20px);
+  transform: translateY(var(--plushie-cavity-cy, -28px));
   transition: border-color 220ms var(--plushie-ease-out);
 }
 
 .plushie-empty-text {
-  position: absolute;
   margin: 0;
-  transform: translateY(104px);
   font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.05em;
@@ -128,14 +132,16 @@
 /* Floating dock anchor */
 .plushie-dock-anchor {
   position: absolute;
-  left: 50%;
+  left: 0;
+  right: 0;
   bottom: calc(24px + env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100vw - 24px);
   z-index: 20;
   display: flex;
   flex-direction: column;
   align-items: center;
-  max-width: calc(100vw - 24px);
 }
 
 /* Main Floating Dock (Apple translucent material, synced with 3D theme ease) */
@@ -173,11 +179,13 @@
 .plushie-dock-actions {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .plushie-dock-slot {
   display: grid;
   grid-template-columns: 0fr;
+  flex-shrink: 0;
   opacity: 0;
   filter: blur(2px);
   pointer-events: none;

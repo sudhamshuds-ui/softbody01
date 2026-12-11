@@ -17,7 +17,7 @@ import type {
   PlushiePitProps,
 } from '../types';
 import { FloatingDock } from './FloatingDock';
-import { PlushieScene } from './PlushieScene';
+import { PlushieScene, type ProjectedCavityBounds } from './PlushieScene';
 import '../styles/plushie-pit.css';
 
 interface TapRipple {
@@ -213,6 +213,15 @@ export function PlushiePit({
     setDarkMode((prev) => !prev);
   }, []);
 
+  // Project exact 3D invisible bounding-box dimensions into CSS vars (zero React re-renders)
+  const handleBoundsProject = useCallback((bounds: ProjectedCavityBounds) => {
+    const el = rootRef.current;
+    if (!el) return;
+    el.style.setProperty('--plushie-cavity-w', `${bounds.width.toFixed(1)}px`);
+    el.style.setProperty('--plushie-cavity-h', `${bounds.height.toFixed(1)}px`);
+    el.style.setProperty('--plushie-cavity-cy', `${bounds.centerYOffset.toFixed(1)}px`);
+  }, []);
+
   // Sync page chrome / mobile theme-color only when explicitly opted in (standalone page)
   useEffect(() => {
     if (!syncPageTheme) return;
@@ -261,6 +270,7 @@ export function PlushiePit({
               clearing={clearing}
               onSpawnAt={spawnAt}
               onTapRipple={handleTapRipple}
+              onBoundsProject={handleBoundsProject}
             />
           </Suspense>
         </Canvas>
@@ -278,16 +288,17 @@ export function PlushiePit({
         ))}
       </div>
 
-      {/* Subtle starter gallery cue framing the floating hero Grok Bot */}
+      {/* Subtle starter gallery cue matching the exact projected invisible 3D bounding box */}
       <div
         className={clsx('plushie-empty-cue', showStarterCue && 'is-visible')}
         aria-hidden={!showStarterCue}
       >
-        <div className="plushie-empty-frame" />
-        <p className="plushie-empty-text">
-          <span className="plushie-cue-hover">Hover to spawn more bots</span>
-          <span className="plushie-cue-touch">Tap or drag to spawn more bots</span>
-        </p>
+        <div className="plushie-empty-frame">
+          <p className="plushie-empty-text">
+            <span className="plushie-cue-hover">Hover to spawn more bots</span>
+            <span className="plushie-cue-touch">Tap or drag to spawn more bots</span>
+          </p>
+        </div>
       </div>
 
       {showControls && (

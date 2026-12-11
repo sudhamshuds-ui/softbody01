@@ -15,6 +15,12 @@ import type {
 import { ContainerWalls } from './ContainerWalls';
 import { PlushieBody, type PlushieRuntimeHandle } from './PlushieBody';
 
+export interface ProjectedCavityBounds {
+  width: number;
+  height: number;
+  centerYOffset: number;
+}
+
 interface PlushieSceneProps {
   container: ContainerDimensions;
   registry: PlushieDefinition[];
@@ -26,6 +32,7 @@ interface PlushieSceneProps {
   clearing?: boolean;
   onSpawnAt: (x: number, y: number, z?: number) => void;
   onTapRipple?: (clientX: number, clientY: number) => void;
+  onBoundsProject?: (bounds: ProjectedCavityBounds) => void;
 }
 
 // Reusable scratch vectors (zero allocations in useFrame)
@@ -44,6 +51,8 @@ const _tmpBounceDir = new THREE.Vector3();
 const _tmpBounceColor = new THREE.Color();
 const _lightBgColor = new THREE.Color('#f6f5f2');
 const _darkBgColor = new THREE.Color('#090a10');
+const _projTL = new THREE.Vector3();
+const _projBR = new THREE.Vector3();
 
 const DARK_AURA_VERT = /* glsl */ `
 varying vec2 vUv;
@@ -79,9 +88,16 @@ const DRAG_THRESHOLD_WORLD = 0.14;
 
 /**
  * Keeps the portrait container (5.4 × 6.4) comfortably framed across desktop
- * and narrow mobile screens with generous breathing room above the floating dock.
+ * and narrow mobile screens with generous breathing room above the floating dock,
+ * and projects its exact 3D bounding-box footprint into viewport pixels.
  */
-function ResponsiveCameraRig({ container }: { container: ContainerDimensions }) {
+function ResponsiveCameraRig({
+  container,
+  onBoundsProject,
+}: {
+  container: ContainerDimensions;
+  onBoundsProject?: (bounds: ProjectedCavityBounds) => void;
+}) {
   const { camera, size } = useThree();
 
   useEffect(() => {
@@ -102,7 +118,34 @@ function ResponsiveCameraRig({ container }: { container: ContainerDimensions }) 
     camera.position.set(0, -0.32, zDist);
     camera.lookAt(0, -0.36, 0);
     camera.updateProjectionMatrix();
-  }, [camera, size.width, size.height, container.height, container.width]);
+    camera.updateMatrixWorld();
+
+    if (onBoundsProject && size.width > 0 && size.height > 0) {
+      const halfW = container.width * 0.5;
+      const halfH = container.height * 0.5;
+      // Match the exact hover/bounding interaction plane (depth * 0.28) pixel-for-pixel
+      const projZ = container.depth * 0.28;
+      _projTL.set(-halfW, halfH, projZ).project(camera);
+      _projBR.set(halfW, -halfH, projZ).project(camera);
+      const leftPx = (_projTL.x * 0.5 + 0.5) * size.width;
+      const rightPx = (_projBR.x * 0.5 + 0.5) * size.width;
+      const topPx = (0.5 - _projTL.y * 0.5) * size.height;
+      const bottomPx = (0.5 - _projBR.y * 0.5) * size.height;
+      onBoundsProject({
+        width: Math.max(0, rightPx - leftPx),
+        height: Math.max(0, bottomPx - topPx),
+        centerYOffset: (topPx + bottomPx) * 0.5 - size.height * 0.5,
+      });
+    }
+  }, [
+    camera,
+    size.width,
+    size.height,
+    container.height,
+    container.width,
+    container.depth,
+    onBoundsProject,
+  ]);
 
   return null;
 }
@@ -118,6 +161,7 @@ export function PlushieScene({
   clearing = false,
   onSpawnAt,
   onTapRipple,
+  onBoundsProject,
 }: PlushieSceneProps) {
   const handlesRef = useRef<Map<number, PlushieRuntimeHandle>>(new Map());
   const configRef = useRef(config);
@@ -1266,7 +1310,7 @@ export function PlushieScene({
   return (
     <>
       <color ref={bgRef} attach="background" args={[darkMode ? '#090a10' : backgroundColor]} />
-      <ResponsiveCameraRig container={container} />
+      <ResponsiveCameraRig container={container} onBoundsProject={onBoundsProject} />
 
       {/* Subtle radial glow backdrop behind the cluster in Dark Mode */}
       <mesh position={[0, -0.1, -1.75]} renderOrder={-1}>
