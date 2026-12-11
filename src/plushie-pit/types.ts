@@ -191,6 +191,11 @@ export interface PlushiePitProps {
   showControls?: boolean;
   /** Optional stage background color (default #f6f5f2). */
   backgroundColor?: string;
+  /**
+   * When true, syncs document.body / html background and mobile <meta name="theme-color">
+   * with the dark-mode toggle. Leave false (default) when embedding inside a portfolio.
+   */
+  syncPageTheme?: boolean;
   /** Optional callback fired whenever plushie count changes. */
   onCountChange?: (count: number, maxCount: number) => void;
   className?: string;

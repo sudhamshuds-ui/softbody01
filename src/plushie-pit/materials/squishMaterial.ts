@@ -27,6 +27,10 @@ export interface SquishUniforms {
   uDarkMode: { value: number };
   /** Rigid face anchor point in mesh-local space so eyes ride the body without cloth warping. */
   uFaceAnchor: { value: THREE.Vector3 };
+  /** Expressive eye spring-pop & idle animation: (scaleX, scaleY, spinRad, perEyeCenterX). */
+  uEyeAnim: { value: THREE.Vector4 };
+  /** Subtle local XY gaze shift toward the nearby cursor. */
+  uEyeGaze: { value: THREE.Vector2 };
   uSubsurfaceColor: { value: THREE.Color };
   uFresnelStrength: { value: number };
   uOpacity: { value: number };
@@ -51,7 +55,7 @@ vec4 evalSquish(vec3 pos, vec3 nrm) {
   vec3 p = pos;
   float totalSquish = 0.0;
 
-  // 1. Neighbor seam flattening with smooth C1 pillow bevel & gentle volume-preserving bulge
+  // 1. Neighbor seam flattening with smooth C1 pillow bevel & plump sideways cushion bulge
   if (uNeighborSquish > 0.001) {
     float bevel = max(0.02, uSquishBevel);
     for (int i = 0; i < ${MAX_SQUISH_NEIGHBORS}; i++) {
@@ -63,15 +67,16 @@ vec4 evalSquish(vec3 pos, vec3 nrm) {
       float excess = proj - (planeDist - bevel);
       if (excess > 0.0) {
         // Smooth C1 boundary fade so deformation is guaranteed 0.0 well before array cutoff (zero idle popping!)
-        float entryFade = smoothstep(1.22, 1.02, planeDist);
+        float entryFade = smoothstep(1.24, 1.02, planeDist);
         float flatAmount = (excess * excess) / (excess + bevel);
         float squish = flatAmount * uNeighborSquish * entryFade;
         p -= nDir * squish;
 
+        // Plump sideways cushion bulge helps fill triangular air pockets between neighbors
         vec3 perp = p - nDir * dot(p, nDir);
         float perpLen = length(perp);
         if (perpLen > 0.0001) {
-          p += (perp / perpLen) * (squish * 0.14);
+          p += (perp / perpLen) * (squish * 0.24);
         }
 
         totalSquish += clamp(squish / max(bevel * 1.4, 0.08), 0.0, 1.0);
@@ -229,17 +234,32 @@ void main() {
 const EYE_COMMON_INJECT = /* glsl */ `
 #include <common>
 uniform vec3 uFaceAnchor;
+uniform vec4 uEyeAnim;
+uniform vec2 uEyeGaze;
 ${SQUISH_EVAL_GLSL}
 `;
 
 /**
- * Translates the entire eye mesh rigidly by the body's squish offset at uFaceAnchor.
- * Keeps every eye 100% crisp, un-inflated, and un-warped while riding the body surface
- * (and preserving the Blink morph target!).
+ * Translates the entire eye mesh rigidly by the body's squish offset at uFaceAnchor,
+ * while applying elastic spring-pop, living expression motion (heart pulse, sparkle twinkle,
+ * dual-eye spiral spin, sleepy breathe), and subtle cursor gaze without warping Z depth!
  */
 const EYE_RIGID_ANCHOR_INJECT = /* glsl */ `
 #include <morphtarget_vertex>
 {
+  vec2 relXY = transformed.xy - uFaceAnchor.xy;
+  if (uEyeAnim.w > 0.001) {
+    float side = relXY.x >= 0.0 ? 1.0 : -1.0;
+    vec2 eyeOrigin = vec2(side * uEyeAnim.w, 0.0);
+    vec2 d = relXY - eyeOrigin;
+    float a = uEyeAnim.z * side;
+    float ca = cos(a);
+    float sa = sin(a);
+    relXY = eyeOrigin + vec2(d.x * ca - d.y * sa, d.x * sa + d.y * ca);
+  }
+  relXY *= uEyeAnim.xy;
+  transformed.xy = uFaceAnchor.xy + relXY + uEyeGaze;
+
   vec3 anchorN = normalize(uFaceAnchor + vec3(0.0, 0.0, 0.0001));
   vec4 anchorSq = evalSquish(uFaceAnchor, anchorN);
   vec3 rigidOffset = anchorSq.xyz - uFaceAnchor;
@@ -261,16 +281,18 @@ export function createSquishUniforms(preset: PlushieMaterialPreset): SquishUnifo
     uLocalCursorPos: { value: new THREE.Vector3(0, 0, 10) },
     uCursorActive: { value: 0 },
     uCursorRadius: { value: 1.05 },
-    uCursorIndent: { value: 0.34 },
-    uNeighborSquish: { value: 0.82 },
+    uCursorIndent: { value: 0.18 },
+    uNeighborSquish: { value: 0.86 },
     uNeighborCount: { value: 0 },
-    uSquishBevel: { value: 0.095 },
+    uSquishBevel: { value: 0.068 },
     uLocalNeighbors: { value: neighbors },
     uBounceDir: { value: new THREE.Vector3(0, 1, 0) },
     uBounceColor: { value: new THREE.Color(preset.color) },
     uBounceStrength: { value: 0 },
     uDarkMode: { value: 0 },
     uFaceAnchor: { value: new THREE.Vector3(0, 0.05, 0.94) },
+    uEyeAnim: { value: new THREE.Vector4(1, 1, 0, 0) },
+    uEyeGaze: { value: new THREE.Vector2(0, 0) },
     uSubsurfaceColor: { value: new THREE.Color(preset.subsurfaceColor) },
     uFresnelStrength: { value: preset.fresnelStrength ?? 0.32 },
     uOpacity: { value: preset.opacity ?? 1.0 },
@@ -334,7 +356,7 @@ export function createToonSquishMaterial(
 
 /**
  * Creates a clean, un-warped, zero-specular eye material that rigidly follows the bot's
- * face anchor during squish while preserving the Blink morph target!
+ * face anchor during squish while supporting spring-pop, living expressions, gaze, and Blink!
  */
 export function createRigidEyeMaterial(
   eyeColor: string,
@@ -351,10 +373,12 @@ export function createRigidEyeMaterial(
     isTranslucent: false,
   };
 
-  material.customProgramCacheKey = () => 'grok-rigid-eye-v1';
+  material.customProgramCacheKey = () => 'grok-rigid-eye-v2';
 
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uFaceAnchor = squishUniforms.uFaceAnchor;
+    shader.uniforms.uEyeAnim = squishUniforms.uEyeAnim;
+    shader.uniforms.uEyeGaze = squishUniforms.uEyeGaze;
     shader.uniforms.uLocalCursorPos = squishUniforms.uLocalCursorPos;
     shader.uniforms.uCursorActive = squishUniforms.uCursorActive;
     shader.uniforms.uCursorRadius = squishUniforms.uCursorRadius;

@@ -10,6 +10,7 @@ import {
 } from '../config';
 import { DEFAULT_PLUSHIE_REGISTRY, pickWeightedPlushie } from '../registry';
 import type {
+  ContainerDimensions,
   PhysicsSquishConfig,
   PlushieInstance,
   PlushiePitProps,
@@ -35,10 +36,23 @@ export function PlushiePit({
   initialConfig,
   showControls = true,
   backgroundColor = DEFAULT_BACKGROUND,
+  syncPageTheme = false,
   onCountChange,
   className,
   style,
 }: PlushiePitProps) {
+  // Defensive boundary clamps so invalid external props never crash or freeze the simulation
+  const safeMaxCount = Math.max(1, Math.min(96, Math.round(Number.isFinite(maxCount) ? maxCount : DEFAULT_MAX_PLUSHIES)));
+  const safeRegistry = registry.length > 0 ? registry : DEFAULT_PLUSHIE_REGISTRY;
+  const safeContainer = useMemo<ContainerDimensions>(
+    () => ({
+      width: Math.max(1.8, Number.isFinite(container.width) ? container.width : DEFAULT_CONTAINER.width),
+      height: Math.max(1.8, Number.isFinite(container.height) ? container.height : DEFAULT_CONTAINER.height),
+      depth: Math.max(0.9, Number.isFinite(container.depth) ? container.depth : DEFAULT_CONTAINER.depth),
+    }),
+    [container.width, container.height, container.depth],
+  );
+
   const defaultConfig = useMemo<PhysicsSquishConfig>(
     () => ({
       ...DEFAULT_PHYSICS_SQUISH_CONFIG,
@@ -51,31 +65,42 @@ export function PlushiePit({
   const [config, setConfig] = useState<PhysicsSquishConfig>(defaultConfig);
   const [plushies, setPlushies] = useState<PlushieInstance[]>([]);
   const [autoFilling, setAutoFilling] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
   const [ripples, setRipples] = useState<TapRipple[]>([]);
 
   const nextIdRef = useRef(1);
   const nextRippleIdRef = useRef(1);
+  const clearTimerRef = useRef<number | null>(null);
   const lastDefinitionIdRef = useRef<string | undefined>(undefined);
 
   const isEmpty = plushies.length === 0;
-  const isFull = plushies.length >= maxCount;
-  const activeAutoFill = autoFilling && !isFull;
+  const isFull = plushies.length >= safeMaxCount;
+  const activeAutoFill = autoFilling && !isFull && !clearing;
+
+  useEffect(() => {
+    return () => {
+      if (clearTimerRef.current !== null) {
+        window.clearTimeout(clearTimerRef.current);
+      }
+    };
+  }, []);
 
   // Notify parent when count changes
   useEffect(() => {
-    onCountChange?.(plushies.length, maxCount);
-  }, [plushies.length, maxCount, onCountChange]);
+    onCountChange?.(plushies.length, safeMaxCount);
+  }, [plushies.length, safeMaxCount, onCountChange]);
 
   const spawnAt = useCallback(
     (x: number, y: number, z?: number) => {
+      if (clearing) return;
       setPlushies((prev) => {
-        if (prev.length >= maxCount) return prev;
-        const def = pickWeightedPlushie(registry, lastDefinitionIdRef.current);
+        if (prev.length >= safeMaxCount) return prev;
+        const def = pickWeightedPlushie(safeRegistry, lastDefinitionIdRef.current);
         lastDefinitionIdRef.current = def.id;
 
         const spawnZ =
-          z ?? (Math.random() - 0.5) * Math.max(0.25, container.depth * 0.45);
+          z ?? (Math.random() - 0.5) * Math.max(0.25, safeContainer.depth * 0.45);
         const instance: PlushieInstance = {
           id: nextIdRef.current++,
           definitionId: def.id,
@@ -96,10 +121,10 @@ export function PlushiePit({
         return [...prev, instance];
       });
     },
-    [container.depth, maxCount, registry],
+    [clearing, safeContainer.depth, safeMaxCount, safeRegistry],
   );
 
-  // Same-frame visual ripple ring at tap location (Apple Design causality)
+  // Same-frame visual ripple ring at tap location (cleaned up via CSS onAnimationEnd)
   const handleTapRipple = useCallback((clientX: number, clientY: number) => {
     const rect = rootRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -108,36 +133,59 @@ export function PlushiePit({
     const y = clientY - rect.top;
 
     setRipples((prev) => [...prev.slice(-3), { id, x, y }]);
-    window.setTimeout(() => {
-      setRipples((prev) => prev.filter((r) => r.id !== id));
-    }, 460);
   }, []);
 
-  // Smooth Auto-Fill streamer across the expanded portrait cavity
+  const handleRippleEnd = useCallback((id: number) => {
+    setRipples((prev) => prev.filter((r) => r.id !== id));
+  }, []);
+
+  // Smooth Auto-Fill streamer across the portrait cavity
   useEffect(() => {
     if (!activeAutoFill) return;
 
+    const spanX = Math.max(0.25, safeContainer.width - 1.25);
+    const spanY = Math.max(0.25, safeContainer.height - 1.3);
+
     const timer = window.setInterval(() => {
-      const spreadX = (Math.random() - 0.5) * (container.width - 1.25);
-      const spreadY = (Math.random() - 0.5) * (container.height - 1.3);
+      const spreadX = (Math.random() - 0.5) * spanX;
+      const spreadY = (Math.random() - 0.5) * spanY;
       spawnAt(spreadX, spreadY);
     }, 68);
 
     return () => window.clearInterval(timer);
-  }, [activeAutoFill, container.height, container.width, spawnAt]);
+  }, [activeAutoFill, safeContainer.height, safeContainer.width, spawnAt]);
 
   const handleToggleAutoFill = useCallback(() => {
-    if (isFull) {
+    if (isFull || clearing) {
       setAutoFilling(false);
       return;
     }
     setAutoFilling((prev) => !prev);
-  }, [isFull]);
+  }, [isFull, clearing]);
 
+  // Tactile 135ms organic deflate before clearing all plushies
   const handleClear = useCallback(() => {
     setAutoFilling(false);
-    setPlushies([]);
-  }, []);
+    if (plushies.length === 0) return;
+
+    if (clearTimerRef.current !== null) {
+      window.clearTimeout(clearTimerRef.current);
+    }
+
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) {
+      setClearing(false);
+      setPlushies([]);
+      return;
+    }
+
+    setClearing(true);
+    clearTimerRef.current = window.setTimeout(() => {
+      setPlushies([]);
+      setClearing(false);
+      clearTimerRef.current = null;
+    }, 135);
+  }, [plushies.length]);
 
   const handleChangeConfig = useCallback(
     <K extends keyof PhysicsSquishConfig>(key: K, value: PhysicsSquishConfig[K]) => {
@@ -154,14 +202,15 @@ export function PlushiePit({
     setDarkMode((prev) => !prev);
   }, []);
 
-  // Sync page chrome / mobile theme-color seamlessly with dark mode
+  // Sync page chrome / mobile theme-color only when explicitly opted in (standalone page)
   useEffect(() => {
+    if (!syncPageTheme) return;
     const bg = darkMode ? '#090a10' : backgroundColor;
     document.body.style.backgroundColor = bg;
     document.documentElement.style.backgroundColor = bg;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', bg);
-  }, [darkMode, backgroundColor]);
+  }, [syncPageTheme, darkMode, backgroundColor]);
 
   return (
     <div
@@ -183,13 +232,14 @@ export function PlushiePit({
         >
           <Suspense fallback={null}>
             <PlushieScene
-              container={container}
-              registry={registry}
+              container={safeContainer}
+              registry={safeRegistry}
               plushies={plushies}
-              maxCount={maxCount}
+              maxCount={safeMaxCount}
               config={config}
               backgroundColor={backgroundColor}
               darkMode={darkMode}
+              clearing={clearing}
               onSpawnAt={spawnAt}
               onTapRipple={handleTapRipple}
             />
@@ -204,6 +254,7 @@ export function PlushiePit({
             key={r.id}
             className="plushie-tap-ripple"
             style={{ left: `${r.x}px`, top: `${r.y}px` }}
+            onAnimationEnd={() => handleRippleEnd(r.id)}
           />
         ))}
       </div>
@@ -223,7 +274,7 @@ export function PlushiePit({
       {showControls && (
         <FloatingDock
           count={plushies.length}
-          maxCount={maxCount}
+          maxCount={safeMaxCount}
           autoFilling={activeAutoFill}
           darkMode={darkMode}
           config={config}

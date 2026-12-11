@@ -3,7 +3,7 @@ import type { ContainerDimensions, PhysicsSquishConfig } from './types';
 export const DEFAULT_CONTAINER: ContainerDimensions = {
   width: 5.4,
   height: 6.4,
-  depth: 1.95,
+  depth: 1.65,
 };
 
 export const DEFAULT_MAX_PLUSHIES = 48;
@@ -15,10 +15,10 @@ export const DEFAULT_PHYSICS_SQUISH_CONFIG: PhysicsSquishConfig = {
   turbulence: 1.35,
   linearDamping: 2.35,
   angularDamping: 2.4,
-  cozyPull: 2.8,
+  cozyPull: 3.4,
   cursorPush: 6.2,
   cursorIndent: 0.18,
-  neighborSquish: 0.82,
+  neighborSquish: 0.86,
   squashStretch: 0.22,
   jellyOpacity: 0.9,
 };

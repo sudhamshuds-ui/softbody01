@@ -147,7 +147,7 @@ export function FloatingDock({
               willChange
             />
             <span className="plushie-counter-sep">/</span>
-            <span>{maxCount}</span>
+            <span>{new Intl.NumberFormat().format(maxCount)}</span>
           </span>
 
           <span className="plushie-counter-bar" aria-hidden="true">
@@ -201,6 +201,7 @@ export function FloatingDock({
         <Popover.Root open={tunerOpen} onOpenChange={setTunerOpen}>
           <Popover.Trigger
             id="btn-toggle-tuner"
+            aria-label="Physics and Squish Tuner"
             className={clsx(
               'plushie-dock-btn',
               'plushie-dock-btn-tuner',
@@ -225,7 +226,7 @@ export function FloatingDock({
               <circle cx="10.5" cy="8" r="1.5" fill="currentColor" />
               <circle cx="6.5" cy="11.5" r="1.5" fill="currentColor" />
             </svg>
-            <span>Tuner</span>
+            <span className="plushie-tuner-label">Tuner</span>
           </Popover.Trigger>
 
           <Popover.Portal>

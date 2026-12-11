@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
@@ -23,6 +23,7 @@ interface PlushieSceneProps {
   config: PhysicsSquishConfig;
   backgroundColor: string;
   darkMode: boolean;
+  clearing?: boolean;
   onSpawnAt: (x: number, y: number, z?: number) => void;
   onTapRipple?: (clientX: number, clientY: number) => void;
 }
@@ -115,6 +116,7 @@ export function PlushieScene({
   config,
   backgroundColor,
   darkMode,
+  clearing = false,
   onSpawnAt,
   onTapRipple,
 }: PlushieSceneProps) {
@@ -122,8 +124,11 @@ export function PlushieScene({
   const configRef = useRef(config);
   const darkModeTargetRef = useRef(darkMode ? 1 : 0);
   const darkModeSmoothRef = useRef(darkMode ? 1 : 0);
+  const clearingRef = useRef(clearing);
+  const clearScaleRef = useRef(1);
   const bgRef = useRef<THREE.Color | null>(null);
-  const auraUniformsRef = useRef({ uDarkMode: { value: darkMode ? 1 : 0 } });
+  const auraMatRef = useRef<THREE.ShaderMaterial | null>(null);
+  const auraInitialUniforms = useMemo(() => ({ uDarkMode: { value: 0 } }), []);
   const isFullRef = useRef(plushies.length >= maxCount);
   const reducedMotionRef = useRef(false);
 
@@ -134,6 +139,13 @@ export function PlushieScene({
   useEffect(() => {
     darkModeTargetRef.current = darkMode ? 1 : 0;
   }, [darkMode]);
+
+  useEffect(() => {
+    clearingRef.current = clearing;
+    if (!clearing) {
+      clearScaleRef.current = 1;
+    }
+  }, [clearing]);
 
   useEffect(() => {
     _lightBgColor.set(backgroundColor);
@@ -466,9 +478,19 @@ export function PlushieScene({
       dmAlpha,
     );
     const darkFactor = darkModeSmoothRef.current;
-    auraUniformsRef.current.uDarkMode.value = darkFactor;
+    if (auraMatRef.current) {
+      auraMatRef.current.uniforms.uDarkMode.value = darkFactor;
+    }
     if (bgRef.current) {
       bgRef.current.copy(_lightBgColor).lerp(_darkBgColor, darkFactor);
+    }
+
+    // Smooth organic deflate on Clear (140ms)
+    if (clearingRef.current) {
+      const clearAlpha = reduceMotion ? 1 : 1 - Math.exp(-24 * dt);
+      clearScaleRef.current = THREE.MathUtils.lerp(clearScaleRef.current, 0.01, clearAlpha);
+    } else {
+      clearScaleRef.current = 1;
     }
 
     // 1. Smoothly update cursor tracker & 3-sample rolling pointer velocity window
@@ -533,9 +555,9 @@ export function PlushieScene({
 
       // 3a. Cozy inward packing pull toward exact zero-G portrait center (0, 0, 0)
       _tmpForce.set(
-        -h.worldPos.x * cfg.cozyPull * 0.42,
-        -h.worldPos.y * cfg.cozyPull * 0.34,
-        -h.worldPos.z * cfg.cozyPull * 1.05,
+        -h.worldPos.x * cfg.cozyPull * 0.58,
+        -h.worldPos.y * cfg.cozyPull * 0.50,
+        -h.worldPos.z * cfg.cozyPull * 1.12,
       );
 
       // 3b. Continuous ambient wind / zero-G turbulence (softened under reduced motion)
@@ -741,12 +763,13 @@ export function PlushieScene({
         0.34,
       );
 
-      // Exact volume preservation: sx * sy * sz === 1.0
+      // Exact volume preservation: sx * sy * sz === 1.0 (multiplied by pop-in & Clear deflate)
+      const clearMul = clearScaleRef.current;
       const stretchFactor = 1 + h.squashAmount * 0.65;
       const invSqrtStretch = 1 / Math.sqrt(Math.max(0.55, stretchFactor));
-      const sy = popScale * invSqrtStretch;
-      const sx = popScale * Math.sqrt(stretchFactor);
-      const sz = popScale * Math.sqrt(stretchFactor);
+      const sy = popScale * clearMul * invSqrtStretch;
+      const sx = popScale * clearMul * Math.sqrt(stretchFactor);
+      const sz = popScale * clearMul * Math.sqrt(stretchFactor);
       h.visualGroup.scale.set(sx, sy, sz);
 
       // 3f. Update cursor indentation, dark-mode glow, & rim softness uniforms in mesh-local space
@@ -761,7 +784,7 @@ export function PlushieScene({
       uniforms.uCursorRadius.value = h.visualRadius * 1.45 * invMeshScale;
       uniforms.uCursorIndent.value = cfg.cursorIndent * invMeshScale;
       uniforms.uNeighborSquish.value = cfg.neighborSquish;
-      uniforms.uSquishBevel.value = 0.095 * invMeshScale;
+      uniforms.uSquishBevel.value = 0.068 * invMeshScale;
       uniforms.uDarkMode.value = darkFactor;
       // Map the softness/glow tuner (0.7..1.0) smoothly onto restrained rim & SSS glow
       uniforms.uFresnelStrength.value = THREE.MathUtils.clamp(
@@ -951,10 +974,20 @@ export function PlushieScene({
 
         if (desiredExpr !== h.currentExpr && (isUrgent || nowSec >= h.exprHoldUntil)) {
           h.currentExpr = desiredExpr;
+          // Elastic spring-pop kick on every expression swap (critically damped under reduced motion)
+          h.exprPopScale = reduceMotion ? 0.94 : 0.74;
+          h.exprPopVel = reduceMotion ? 0 : 4.2;
           if (holdDur > 0) {
             h.exprHoldUntil = Math.max(h.exprHoldUntil, nowSec + holdDur);
           }
         }
+
+        // Integrate damped spring for expression swap pop (0.74 -> 1.09 -> 1.0 over ~160ms)
+        const popK = reduceMotion ? 160 : 260;
+        const popD = reduceMotion ? 26 : 17.5;
+        const popAcc = (1.0 - h.exprPopScale) * popK - h.exprPopVel * popD;
+        h.exprPopVel += popAcc * dt;
+        h.exprPopScale = THREE.MathUtils.clamp(h.exprPopScale + h.exprPopVel * dt, 0.5, 1.25);
 
         const activeExpr = h.currentExpr;
         if (rig.neutral) rig.neutral.visible = activeExpr === 'neutral';
@@ -969,33 +1002,120 @@ export function PlushieScene({
         if (rig.fierce) rig.fierce.visible = activeExpr === 'fierce';
         if (rig.wink) rig.wink.visible = activeExpr === 'wink';
 
-        // Smooth organic blinking on Eyes_Neutral via the Blender Blink Shape Key
-        if (
-          activeExpr === 'neutral' &&
-          rig.neutral &&
-          rig.blinkIndex >= 0 &&
-          rig.neutral.morphTargetInfluences
-        ) {
-          const blinkDur = 0.16;
-          if (h.blinkStart < 0 && nowSec >= h.nextBlinkAt) {
-            h.blinkStart = nowSec;
-          }
-          if (h.blinkStart >= 0) {
-            const elapsed = nowSec - h.blinkStart;
-            if (elapsed >= blinkDur) {
-              rig.neutral.morphTargetInfluences[rig.blinkIndex] = 0;
-              h.blinkStart = -1;
-              // Occasional cute double-blink (18% chance), otherwise 2.4s..5.8s interval
-              const quickDouble = Math.sin(h.id * 12.9898 + nowSec * 4.1) > 0.82;
-              h.nextBlinkAt = nowSec + (quickDouble ? 0.22 : 2.4 + Math.random() * 3.4);
-            } else {
-              // Smooth sin(pi * t) blink envelope
-              rig.neutral.morphTargetInfluences[rig.blinkIndex] = Math.sin(
-                (elapsed / blinkDur) * Math.PI,
-              );
+        // Living expression-specific micro-motion (paused under prefers-reduced-motion)
+        let exprSX = h.exprPopScale;
+        let exprSY = h.exprPopScale;
+        let spinRad = 0;
+        let spinCenterX = 0;
+
+        if (!reduceMotion) {
+          const tPhase = nowSec + h.id * 0.91;
+          switch (activeExpr) {
+            case 'heart': {
+              // Double-beat warm heartbeat pulse
+              const beat =
+                Math.pow(Math.max(0, Math.sin(tPhase * 4.4)), 4) * 0.095 +
+                Math.pow(Math.max(0, Math.sin(tPhase * 4.4 - 0.65)), 6) * 0.05;
+              exprSX *= 1 + beat;
+              exprSY *= 1 + beat;
+              break;
             }
-          } else {
+            case 'sparkle': {
+              // Crisp star twinkle pulse
+              const tw = Math.sin(tPhase * 7.2) * 0.085;
+              exprSX *= 1 + tw;
+              exprSY *= 1 - tw * 0.45 + 0.03;
+              break;
+            }
+            case 'spiral': {
+              // Continuous dual counter-rotating hypnotic spirals
+              spinRad = tPhase * 4.8;
+              spinCenterX = rig.eyeHalfOffset;
+              break;
+            }
+            case 'sleepy': {
+              // Slow cozy breathing droop
+              const breath = Math.sin(tPhase * 1.9) * 0.08;
+              exprSX *= 1 + breath * 0.35;
+              exprSY *= 1 - breath;
+              break;
+            }
+            case 'happy':
+            case 'wink': {
+              // Gentle joyful bob
+              const joy = Math.sin(tPhase * 4.2) * 0.04;
+              exprSX *= 1 - joy * 0.4;
+              exprSY *= 1 + joy;
+              break;
+            }
+            case 'fierce':
+            case 'squish': {
+              // Subtle high-energy tension micro-pulse
+              const tense = Math.sin(tPhase * 11.5) * 0.025;
+              exprSX *= 1 + tense;
+              exprSY *= 1 - tense;
+              break;
+            }
+            default:
+              break;
+          }
+        }
+        uniforms.uEyeAnim.value.set(exprSX, exprSY, spinRad, spinCenterX);
+
+        // Subtle cursor eye gaze (looks softly toward nearby cursor on expressive open-eye moods)
+        const gazeEligible =
+          !reduceMotion &&
+          cursor.activity > 0.05 &&
+          (activeExpr === 'neutral' ||
+            activeExpr === 'happy' ||
+            activeExpr === 'heart' ||
+            activeExpr === 'wink' ||
+            activeExpr === 'surprised' ||
+            activeExpr === 'sparkle');
+        let targetGazeX = 0;
+        let targetGazeY = 0;
+        if (gazeEligible) {
+          const distToCursor = _tmpLocal.length();
+          if (distToCursor < 5.2 && distToCursor > 0.01) {
+            const gazeWeight = THREE.MathUtils.clamp(1 - distToCursor / 5.2, 0, 1) * cursor.activity;
+            targetGazeX = THREE.MathUtils.clamp((_tmpLocal.x / distToCursor) * 0.034 * gazeWeight, -0.034, 0.034);
+            targetGazeY = THREE.MathUtils.clamp((_tmpLocal.y / distToCursor) * 0.026 * gazeWeight, -0.026, 0.026);
+          }
+        }
+        const gazeLerp = 1 - Math.exp(-10 * dt);
+        h.eyeGazeX = THREE.MathUtils.lerp(h.eyeGazeX, targetGazeX, gazeLerp);
+        h.eyeGazeY = THREE.MathUtils.lerp(h.eyeGazeY, targetGazeY, gazeLerp);
+        uniforms.uEyeGaze.value.set(h.eyeGazeX, h.eyeGazeY);
+
+        // Asymmetric organic blinking on Eyes_Neutral (fast 35% close, smooth 65% ease-out reopen)
+        if (rig.neutral && rig.blinkIndex >= 0 && rig.neutral.morphTargetInfluences) {
+          if (activeExpr !== 'neutral') {
+            // Cleanly reset interrupted blink so returning to neutral never flashes half-closed
+            h.blinkStart = -1;
             rig.neutral.morphTargetInfluences[rig.blinkIndex] = 0;
+          } else {
+            const blinkDur = 0.17;
+            if (h.blinkStart < 0 && nowSec >= h.nextBlinkAt) {
+              h.blinkStart = nowSec;
+            }
+            if (h.blinkStart >= 0) {
+              const elapsed = nowSec - h.blinkStart;
+              if (elapsed >= blinkDur) {
+                rig.neutral.morphTargetInfluences[rig.blinkIndex] = 0;
+                h.blinkStart = -1;
+                const quickDouble = Math.sin(h.id * 12.9898 + nowSec * 4.1) > 0.82;
+                h.nextBlinkAt = nowSec + (quickDouble ? 0.22 : 2.4 + Math.random() * 3.4);
+              } else {
+                const u = elapsed / blinkDur;
+                const blinkVal =
+                  u < 0.35
+                    ? 1 - Math.pow(1 - u / 0.35, 2)
+                    : Math.pow(1 - (u - 0.35) / 0.65, 1.85);
+                rig.neutral.morphTargetInfluences[rig.blinkIndex] = blinkVal;
+              }
+            } else {
+              rig.neutral.morphTargetInfluences[rig.blinkIndex] = 0;
+            }
           }
         }
       }
@@ -1011,9 +1131,10 @@ export function PlushieScene({
       <mesh position={[0, -0.1, -1.75]} renderOrder={-1}>
         <planeGeometry args={[container.width * 2.2, container.height * 2.0]} />
         <shaderMaterial
+          ref={auraMatRef}
           vertexShader={DARK_AURA_VERT}
           fragmentShader={DARK_AURA_FRAG}
-          uniforms={auraUniformsRef.current}
+          uniforms={auraInitialUniforms}
           transparent
           depthWrite={false}
           blending={THREE.AdditiveBlending}

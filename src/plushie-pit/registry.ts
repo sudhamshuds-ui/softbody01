@@ -12,8 +12,8 @@ export const DEFAULT_PLUSHIE_REGISTRY: PlushieDefinition[] = [
     id: 'grok-orb-indigo',
     label: 'Cosmic Indigo Orb',
     weight: 1.2,
-    baseRadius: 0.48,
-    colliderRatio: 0.89,
+    baseRadius: 0.52,
+    colliderRatio: 0.78,
     source: {
       type: 'glb',
       url: '/models/grok_orb.glb',
@@ -37,8 +37,8 @@ export const DEFAULT_PLUSHIE_REGISTRY: PlushieDefinition[] = [
     id: 'grok-orb-violet',
     label: 'Cyber Violet Orb',
     weight: 1.2,
-    baseRadius: 0.48,
-    colliderRatio: 0.89,
+    baseRadius: 0.52,
+    colliderRatio: 0.78,
     source: {
       type: 'glb',
       url: '/models/grok_orb.glb',
@@ -62,8 +62,8 @@ export const DEFAULT_PLUSHIE_REGISTRY: PlushieDefinition[] = [
     id: 'grok-squircle-emerald',
     label: 'Electric Emerald Squircle',
     weight: 1.3,
-    baseRadius: 0.49,
-    colliderRatio: 0.88,
+    baseRadius: 0.54,
+    colliderRatio: 0.74,
     source: {
       type: 'glb',
       url: '/models/grok_squircle.glb',
@@ -87,8 +87,8 @@ export const DEFAULT_PLUSHIE_REGISTRY: PlushieDefinition[] = [
     id: 'grok-squircle-cobalt',
     label: 'Hyper Cobalt Squircle',
     weight: 1.25,
-    baseRadius: 0.48,
-    colliderRatio: 0.88,
+    baseRadius: 0.53,
+    colliderRatio: 0.74,
     source: {
       type: 'glb',
       url: '/models/grok_squircle.glb',
@@ -112,8 +112,8 @@ export const DEFAULT_PLUSHIE_REGISTRY: PlushieDefinition[] = [
     id: 'grok-squircle-seafoam',
     label: 'Cyan Cobalt Squircle',
     weight: 1.15,
-    baseRadius: 0.48,
-    colliderRatio: 0.88,
+    baseRadius: 0.53,
+    colliderRatio: 0.74,
     source: {
       type: 'glb',
       url: '/models/grok_squircle.glb',
@@ -137,8 +137,8 @@ export const DEFAULT_PLUSHIE_REGISTRY: PlushieDefinition[] = [
     id: 'grok-triangle-sakura',
     label: 'Hot Magenta Triangle',
     weight: 1.25,
-    baseRadius: 0.49,
-    colliderRatio: 0.86,
+    baseRadius: 0.54,
+    colliderRatio: 0.72,
     source: {
       type: 'glb',
       url: '/models/grok_triangle.glb',
@@ -162,8 +162,8 @@ export const DEFAULT_PLUSHIE_REGISTRY: PlushieDefinition[] = [
     id: 'grok-cloud-sunset',
     label: 'Sunset Flame Cloud',
     weight: 1.35,
-    baseRadius: 0.5,
-    colliderRatio: 0.86,
+    baseRadius: 0.55,
+    colliderRatio: 0.74,
     source: {
       type: 'glb',
       url: '/models/grok_cloud.glb',
@@ -187,8 +187,8 @@ export const DEFAULT_PLUSHIE_REGISTRY: PlushieDefinition[] = [
     id: 'grok-teardrop-orchid',
     label: 'Royal Orchid Teardrop',
     weight: 1.15,
-    baseRadius: 0.48,
-    colliderRatio: 0.86,
+    baseRadius: 0.53,
+    colliderRatio: 0.74,
     source: {
       type: 'glb',
       url: '/models/grok_teardrop.glb',
@@ -212,8 +212,8 @@ export const DEFAULT_PLUSHIE_REGISTRY: PlushieDefinition[] = [
     id: 'grok-clover-coral',
     label: 'Coral Berry Clover',
     weight: 1.25,
-    baseRadius: 0.49,
-    colliderRatio: 0.86,
+    baseRadius: 0.54,
+    colliderRatio: 0.73,
     source: {
       type: 'glb',
       url: '/models/grok_clover.glb',
@@ -252,10 +252,11 @@ export function pickWeightedPlushie(
   registry: PlushieDefinition[],
   avoidId?: string,
 ): PlushieDefinition {
+  const safeRegistry = registry.length > 0 ? registry : DEFAULT_PLUSHIE_REGISTRY;
   const candidates =
-    registry.length > 1 && avoidId
-      ? registry.filter((item) => item.id !== avoidId)
-      : registry;
+    safeRegistry.length > 1 && avoidId
+      ? safeRegistry.filter((item) => item.id !== avoidId)
+      : safeRegistry;
 
   let totalWeight = 0;
   for (let i = 0; i < candidates.length; i++) {
@@ -274,7 +275,8 @@ export function getPlushieById(
   registry: PlushieDefinition[],
   id: string,
 ): PlushieDefinition {
-  return registry.find((item) => item.id === id) ?? registry[0];
+  const safeRegistry = registry.length > 0 ? registry : DEFAULT_PLUSHIE_REGISTRY;
+  return safeRegistry.find((item) => item.id === id) ?? safeRegistry[0];
 }
 
 /**

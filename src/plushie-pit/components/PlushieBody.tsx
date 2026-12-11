@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef } from 'react';
+import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { useGLTF } from '@react-three/drei';
 import { BallCollider, RigidBody, type RapierRigidBody } from '@react-three/rapier';
@@ -35,6 +35,8 @@ export interface ExpressionRig {
   fierce?: THREE.Mesh;
   wink?: THREE.Mesh;
   blinkIndex: number;
+  /** Half-distance between left and right eyes in mesh-local space for per-eye spiral spin. */
+  eyeHalfOffset: number;
 }
 
 const EXTRA_EXPRESSIONS: ExtraGrokExpression[] = [
@@ -64,6 +66,12 @@ export interface PlushieRuntimeHandle {
   idleExpr: GrokExpression;
   nextIdleMoodAt: number;
   exprHoldUntil: number;
+  /** Elastic spring pop when swapping expressions (0.74 -> 1.09 -> 1.0). */
+  exprPopScale: number;
+  exprPopVel: number;
+  /** Smooth local XY cursor gaze offset. */
+  eyeGazeX: number;
+  eyeGazeY: number;
   nextBlinkAt: number;
   blinkStart: number;
   /** Reusable per-plushie scratch state (zero GC pressure in useFrame). */
@@ -82,6 +90,53 @@ interface PlushieBodyProps {
   config: PhysicsSquishConfig;
   registerHandle: (id: number, handle: PlushieRuntimeHandle) => void;
   unregisterHandle: (id: number) => void;
+}
+
+class GlbErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
+}
+
+function FallbackPlushieMesh({
+  radius,
+  preset,
+  squishUniforms,
+}: {
+  radius: number;
+  preset: PlushieMaterialPreset;
+  squishUniforms: SquishUniforms;
+}) {
+  const geo = useMemo(
+    () =>
+      getSuperellipsoidGeometry(
+        { type: 'superellipsoid', segments: 12, exponent: 3.1, aspect: [1, 1, 0.92] },
+        radius,
+      ),
+    [radius],
+  );
+  const mat = useMemo(
+    () => createToonSquishMaterial(preset, squishUniforms),
+    [preset, squishUniforms],
+  );
+
+  useEffect(() => {
+    return () => {
+      mat.dispose();
+    };
+  }, [mat]);
+
+  return <mesh geometry={geo} material={mat} />;
 }
 
 function pickInitialIdleMood(id: number): GrokExpression {
@@ -122,7 +177,7 @@ function GlbPlushieMesh({
       preset.eyeColor ?? '#fffef9',
       squishUniforms,
     );
-    const rig: ExpressionRig = { blinkIndex: -1 };
+    const rig: ExpressionRig = { blinkIndex: -1, eyeHalfOffset: 0.225 };
     const anchorCenter = new THREE.Vector3(0, 0.05, 0.94);
     let bodyMesh: THREE.Mesh | null = null;
     let refEyeHalfWidth = 0.34;
@@ -189,6 +244,7 @@ function GlbPlushieMesh({
     // Conform all 6 bold procedural 3D expression meshes directly onto this GLB's exact body surface
     const eyeParent = rig.neutral?.parent ?? root;
     const widthScale = THREE.MathUtils.clamp(refEyeHalfWidth / 0.34, 0.85, 1.02);
+    rig.eyeHalfOffset = 0.225 * widthScale;
     for (const expr of EXTRA_EXPRESSIONS) {
       const geo = getConformedExpressionGeometry(
         source.url,
@@ -298,6 +354,10 @@ export function PlushieBody({
       idleExpr: initialIdle,
       nextIdleMoodAt: nowSec + 4.5 + ((instance.id * 2.13) % 6.0),
       exprHoldUntil: 0,
+      exprPopScale: 1,
+      exprPopVel: 0,
+      eyeGazeX: 0,
+      eyeGazeY: 0,
       nextBlinkAt: nowSec + 1.2 + ((instance.id * 1.37) % 3.8),
       blinkStart: -1,
       worldPos: new THREE.Vector3(...instance.spawnPosition),
@@ -358,15 +418,25 @@ export function PlushieBody({
         {definition.source.type === 'superellipsoid' && geometry && proceduralMaterial ? (
           <mesh geometry={geometry} material={proceduralMaterial} />
         ) : definition.source.type === 'glb' ? (
-          <Suspense fallback={null}>
-            <GlbPlushieMesh
-              source={definition.source}
-              preset={definition.material}
-              squishUniforms={squishUniforms}
-              meshScale={meshScale}
-              expressionRigRef={expressionRigRef}
-            />
-          </Suspense>
+          <GlbErrorBoundary
+            fallback={
+              <FallbackPlushieMesh
+                radius={visualRadius}
+                preset={definition.material}
+                squishUniforms={squishUniforms}
+              />
+            }
+          >
+            <Suspense fallback={null}>
+              <GlbPlushieMesh
+                source={definition.source}
+                preset={definition.material}
+                squishUniforms={squishUniforms}
+                meshScale={meshScale}
+                expressionRigRef={expressionRigRef}
+              />
+            </Suspense>
+          </GlbErrorBoundary>
         ) : null}
       </group>
     </RigidBody>
