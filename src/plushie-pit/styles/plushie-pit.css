@@ -92,11 +92,7 @@
   aspect-ratio: 5.4 / 6.4;
   border-radius: 30px;
   border: 1.5px dashed rgba(28, 25, 23, 0.14);
-  background: radial-gradient(
-    circle at 50% 45%,
-    rgba(255, 255, 255, 0.55) 0%,
-    rgba(246, 245, 242, 0) 74%
-  );
+  background: transparent;
   transform: translateY(-20px);
   transition: border-color 220ms var(--plushie-ease-out);
 }
@@ -104,12 +100,14 @@
 .plushie-empty-text {
   position: absolute;
   margin: 0;
-  transform: translateY(-20px);
-  font-size: 12.5px;
+  transform: translateY(104px);
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: rgba(28, 25, 23, 0.44);
+  color: rgba(28, 25, 23, 0.46);
+  text-align: center;
+  padding-inline: 16px;
   transition: color 220ms var(--plushie-ease-out);
 }
 
@@ -169,6 +167,46 @@
   margin: 0 2px;
   flex-shrink: 0;
   transition: background-color 220ms var(--plushie-ease-out);
+}
+
+/* Smooth contextual action slots (Auto-Fill collapses on FULL; Clear reveals once >1 bot) */
+.plushie-dock-actions {
+  display: flex;
+  align-items: center;
+}
+
+.plushie-dock-slot {
+  display: grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  filter: blur(2px);
+  pointer-events: none;
+  transition:
+    grid-template-columns 220ms var(--plushie-ease-out),
+    opacity 180ms var(--plushie-ease-out),
+    filter 180ms var(--plushie-ease-out);
+}
+
+.plushie-dock-slot.is-open {
+  grid-template-columns: 1fr;
+  opacity: 1;
+  filter: blur(0);
+  pointer-events: auto;
+}
+
+.plushie-dock-slot + .plushie-dock-slot.is-open {
+  margin-inline-start: 2px;
+}
+
+.plushie-dock-slot:not(.is-open) + .plushie-dock-slot.is-open {
+  margin-inline-start: 0;
+}
+
+.plushie-dock-slot-inner {
+  overflow: hidden;
+  min-width: 0;
+  display: flex;
+  align-items: center;
 }
 
 /* Zero-layout-shift blur-masked label & icon crossfade */
@@ -385,11 +423,7 @@
 
 .plushie-pit-root[data-theme='dark'] .plushie-empty-frame {
   border-color: rgba(255, 255, 255, 0.14);
-  background: radial-gradient(
-    circle at 50% 45%,
-    rgba(130, 100, 255, 0.08) 0%,
-    rgba(9, 10, 16, 0) 74%
-  );
+  background: transparent;
 }
 
 .plushie-pit-root[data-theme='dark'] .plushie-empty-text {
@@ -809,7 +843,8 @@
 
   .plushie-morph-item,
   .plushie-morph-icon,
-  .plushie-morph-icon.is-current {
+  .plushie-morph-icon.is-current,
+  .plushie-dock-slot {
     filter: none;
     transform: none;
     transition: opacity 120ms ease;

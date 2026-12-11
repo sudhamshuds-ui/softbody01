@@ -12,6 +12,7 @@ import { DEFAULT_PLUSHIE_REGISTRY, pickWeightedPlushie } from '../registry';
 import type {
   ContainerDimensions,
   PhysicsSquishConfig,
+  PlushieDefinition,
   PlushieInstance,
   PlushiePitProps,
 } from '../types';
@@ -23,6 +24,21 @@ interface TapRipple {
   id: number;
   x: number;
   y: number;
+}
+
+const HERO_GROK_ID = 'grok-orb-indigo';
+
+function createHeroPlushie(registry: PlushieDefinition[], id: number): PlushieInstance {
+  const heroDef = registry.find((d) => d.id === HERO_GROK_ID) ?? registry[0];
+  return {
+    id,
+    definitionId: heroDef.id,
+    spawnPosition: [0, 0.14, 0.12],
+    spawnRotation: [0, 0, 0],
+    spawnVelocity: [0.16, 0.08, 0],
+    scaleJitter: 1.06,
+    spawnedAt: performance.now() * 0.001,
+  };
 }
 
 /**
@@ -53,7 +69,7 @@ export function PlushiePit({
     [container.width, container.height, container.depth],
   );
 
-  const defaultConfig = useMemo<PhysicsSquishConfig>(
+  const config = useMemo<PhysicsSquishConfig>(
     () => ({
       ...DEFAULT_PHYSICS_SQUISH_CONFIG,
       ...initialConfig,
@@ -62,19 +78,20 @@ export function PlushiePit({
   );
 
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const [config, setConfig] = useState<PhysicsSquishConfig>(defaultConfig);
-  const [plushies, setPlushies] = useState<PlushieInstance[]>([]);
+  const [plushies, setPlushies] = useState<PlushieInstance[]>(() => [
+    createHeroPlushie(safeRegistry, 1),
+  ]);
   const [autoFilling, setAutoFilling] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
   const [ripples, setRipples] = useState<TapRipple[]>([]);
 
-  const nextIdRef = useRef(1);
+  const nextIdRef = useRef(2);
   const nextRippleIdRef = useRef(1);
   const clearTimerRef = useRef<number | null>(null);
-  const lastDefinitionIdRef = useRef<string | undefined>(undefined);
+  const lastDefinitionIdRef = useRef<string | undefined>(HERO_GROK_ID);
 
-  const isEmpty = plushies.length === 0;
+  const showStarterCue = plushies.length <= 1 && !clearing;
   const isFull = plushies.length >= safeMaxCount;
   const activeAutoFill = autoFilling && !isFull && !clearing;
 
@@ -106,14 +123,14 @@ export function PlushiePit({
           definitionId: def.id,
           spawnPosition: [x, y, spawnZ],
           spawnRotation: [
-            (Math.random() - 0.5) * 0.9,
-            (Math.random() - 0.5) * 0.9,
-            (Math.random() - 0.5) * 0.8,
+            (Math.random() - 0.5) * 0.24,
+            (Math.random() - 0.5) * 0.28,
+            (Math.random() - 0.5) * 0.22,
           ],
           spawnVelocity: [
-            (Math.random() - 0.5) * 0.75,
-            (Math.random() - 0.5) * 0.75,
-            (Math.random() - 0.5) * 0.4,
+            (Math.random() - 0.5) * 0.36,
+            (Math.random() - 0.5) * 0.36,
+            (Math.random() - 0.5) * 0.16,
           ],
           scaleJitter: 0.92 + Math.random() * 0.16,
           spawnedAt: performance.now() * 0.001,
@@ -163,40 +180,34 @@ export function PlushiePit({
     setAutoFilling((prev) => !prev);
   }, [isFull, clearing]);
 
-  // Tactile 135ms organic deflate before clearing all plushies
+  // Tactile 135ms organic deflate before resetting back to the single hero Grok Bot
   const handleClear = useCallback(() => {
     setAutoFilling(false);
-    if (plushies.length === 0) return;
+    if (plushies.length <= 1) return;
 
     if (clearTimerRef.current !== null) {
       window.clearTimeout(clearTimerRef.current);
     }
 
+    const resetToHero = () => {
+      lastDefinitionIdRef.current = HERO_GROK_ID;
+      setPlushies([createHeroPlushie(safeRegistry, nextIdRef.current++)]);
+    };
+
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduceMotion) {
       setClearing(false);
-      setPlushies([]);
+      resetToHero();
       return;
     }
 
     setClearing(true);
     clearTimerRef.current = window.setTimeout(() => {
-      setPlushies([]);
+      resetToHero();
       setClearing(false);
       clearTimerRef.current = null;
     }, 135);
-  }, [plushies.length]);
-
-  const handleChangeConfig = useCallback(
-    <K extends keyof PhysicsSquishConfig>(key: K, value: PhysicsSquishConfig[K]) => {
-      setConfig((prev) => ({ ...prev, [key]: value }));
-    },
-    [],
-  );
-
-  const handleResetConfig = useCallback(() => {
-    setConfig(defaultConfig);
-  }, [defaultConfig]);
+  }, [plushies.length, safeRegistry]);
 
   const handleToggleDarkMode = useCallback(() => {
     setDarkMode((prev) => !prev);
@@ -267,15 +278,15 @@ export function PlushiePit({
         ))}
       </div>
 
-      {/* Subtle empty-state gallery cue that fades out on first spawn */}
+      {/* Subtle starter gallery cue framing the floating hero Grok Bot */}
       <div
-        className={clsx('plushie-empty-cue', isEmpty && 'is-visible')}
-        aria-hidden={!isEmpty}
+        className={clsx('plushie-empty-cue', showStarterCue && 'is-visible')}
+        aria-hidden={!showStarterCue}
       >
         <div className="plushie-empty-frame" />
         <p className="plushie-empty-text">
-          <span className="plushie-cue-hover">Hover to fill</span>
-          <span className="plushie-cue-touch">Tap or drag to fill</span>
+          <span className="plushie-cue-hover">Hover to spawn more bots</span>
+          <span className="plushie-cue-touch">Tap or drag to spawn more bots</span>
         </p>
       </div>
 
@@ -285,12 +296,9 @@ export function PlushiePit({
           maxCount={safeMaxCount}
           autoFilling={activeAutoFill}
           darkMode={darkMode}
-          config={config}
           onToggleAutoFill={handleToggleAutoFill}
           onToggleDarkMode={handleToggleDarkMode}
           onClear={handleClear}
-          onChangeConfig={handleChangeConfig}
-          onResetConfig={handleResetConfig}
         />
       )}
     </div>

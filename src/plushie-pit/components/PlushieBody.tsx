@@ -410,8 +410,8 @@ export const PlushieBody = memo(function PlushieBody({
     >
       <BallCollider
         args={[colliderRadius]}
-        restitution={0.72}
-        friction={0.05}
+        restitution={0.18}
+        friction={0.08}
         density={1.0}
       />
       <group ref={visualGroupRef} scale={0.01}>

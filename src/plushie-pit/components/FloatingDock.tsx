@@ -1,70 +1,15 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Popover } from '@base-ui/react/popover';
-import { Slider } from '@base-ui/react/slider';
+import { memo } from 'react';
 import NumberFlow from '@number-flow/react';
 import clsx from 'clsx';
-import { TUNER_FIELDS, type TunerField } from '../config';
-import type { PhysicsSquishConfig } from '../types';
 
 interface FloatingDockProps {
   count: number;
   maxCount: number;
   autoFilling: boolean;
   darkMode: boolean;
-  config: PhysicsSquishConfig;
   onToggleAutoFill: () => void;
   onToggleDarkMode: () => void;
   onClear: () => void;
-  onChangeConfig: <K extends keyof PhysicsSquishConfig>(
-    key: K,
-    value: PhysicsSquishConfig[K],
-  ) => void;
-  onResetConfig: () => void;
-}
-
-function TunerSliderRow({
-  field,
-  value,
-  index,
-  onChange,
-}: {
-  field: TunerField;
-  value: number;
-  index: number;
-  onChange: (val: number) => void;
-}) {
-  return (
-    <div
-      className="plushie-slider-row"
-      data-stagger={index}
-    >
-      <Slider.Root
-        id={`slider-${field.key}`}
-        value={value}
-        min={field.min}
-        max={field.max}
-        step={field.step}
-        onValueChange={(next) => {
-          const v = Array.isArray(next) ? next[0] : next;
-          if (typeof v === 'number' && !Number.isNaN(v)) {
-            onChange(v);
-          }
-        }}
-        className="plushie-slider-root"
-      >
-        <div className="plushie-slider-meta">
-          <Slider.Label className="plushie-slider-name">{field.label}</Slider.Label>
-          <span className="plushie-slider-val">{field.format(value)}</span>
-        </div>
-        <Slider.Control className="plushie-slider-control">
-          <Slider.Track className="plushie-slider-track">
-            <Slider.Indicator className="plushie-slider-indicator" />
-            <Slider.Thumb className="plushie-slider-thumb" />
-          </Slider.Track>
-        </Slider.Control>
-      </Slider.Root>
-    </div>
-  );
 }
 
 export const FloatingDock = memo(function FloatingDock({
@@ -72,43 +17,14 @@ export const FloatingDock = memo(function FloatingDock({
   maxCount,
   autoFilling,
   darkMode,
-  config,
   onToggleAutoFill,
   onToggleDarkMode,
   onClear,
-  onChangeConfig,
-  onResetConfig,
 }: FloatingDockProps) {
-  const [tunerOpen, setTunerOpen] = useState(false);
-  const [resetConfirmed, setResetConfirmed] = useState(false);
-  const resetTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (resetTimerRef.current !== null) {
-        window.clearTimeout(resetTimerRef.current);
-      }
-    };
-  }, []);
-
-  const handleResetClick = useCallback(() => {
-    onResetConfig();
-    setResetConfirmed(true);
-    if (resetTimerRef.current !== null) {
-      window.clearTimeout(resetTimerRef.current);
-    }
-    resetTimerRef.current = window.setTimeout(() => {
-      setResetConfirmed(false);
-      resetTimerRef.current = null;
-    }, 900);
-  }, [onResetConfig]);
-
   const isFull = count >= maxCount;
-  const isEmpty = count === 0;
+  const showAutoFill = !isFull;
+  const showClear = count > 1 || autoFilling;
   const fillFraction = Math.min(1, count / Math.max(1, maxCount));
-
-  const physicsFields = TUNER_FIELDS.filter((f) => f.group === 'physics');
-  const squishFields = TUNER_FIELDS.filter((f) => f.group === 'squish');
 
   return (
     <div className="plushie-dock-anchor">
@@ -160,155 +76,62 @@ export const FloatingDock = memo(function FloatingDock({
 
         <span className="plushie-dock-divider" aria-hidden="true" />
 
-        {/* Auto-Fill / Pause with zero-shift blur-masked label morph */}
-        <button
-          id="btn-auto-fill"
-          type="button"
-          className={clsx('plushie-dock-btn', autoFilling && 'is-active')}
-          disabled={isFull}
-          onClick={onToggleAutoFill}
-        >
-          <span className="plushie-morph-stack">
-            <span
-              className={clsx('plushie-morph-item', !autoFilling && 'is-current')}
-              aria-hidden={autoFilling}
-            >
-              Auto-Fill
-            </span>
-            <span
-              className={clsx('plushie-morph-item', autoFilling && 'is-current')}
-              aria-hidden={!autoFilling}
-            >
-              Pause
-            </span>
-          </span>
-        </button>
+        {/* Contextual actions: Auto-Fill vanishes smoothly once FULL; Clear reveals once >1 bot */}
+        <div className="plushie-dock-actions">
+          <div
+            className={clsx('plushie-dock-slot', showAutoFill && 'is-open')}
+            aria-hidden={!showAutoFill}
+          >
+            <div className="plushie-dock-slot-inner">
+              <button
+                id="btn-auto-fill"
+                type="button"
+                className={clsx('plushie-dock-btn', autoFilling && 'is-active')}
+                tabIndex={showAutoFill ? 0 : -1}
+                disabled={!showAutoFill}
+                onClick={onToggleAutoFill}
+              >
+                <span className="plushie-morph-stack">
+                  <span
+                    className={clsx('plushie-morph-item', !autoFilling && 'is-current')}
+                    aria-hidden={autoFilling}
+                  >
+                    Auto-Fill
+                  </span>
+                  <span
+                    className={clsx('plushie-morph-item', autoFilling && 'is-current')}
+                    aria-hidden={!autoFilling}
+                  >
+                    Pause
+                  </span>
+                </span>
+              </button>
+            </div>
+          </div>
 
-        {/* Clear */}
-        <button
-          id="btn-clear"
-          type="button"
-          className="plushie-dock-btn plushie-dock-btn-subtle"
-          disabled={isEmpty && !autoFilling}
-          onClick={onClear}
-        >
-          Clear
-        </button>
+          <div
+            className={clsx('plushie-dock-slot', showClear && 'is-open')}
+            aria-hidden={!showClear}
+          >
+            <div className="plushie-dock-slot-inner">
+              <button
+                id="btn-clear"
+                type="button"
+                className={clsx(
+                  'plushie-dock-btn',
+                  !isFull && 'plushie-dock-btn-subtle',
+                )}
+                tabIndex={showClear ? 0 : -1}
+                disabled={!showClear}
+                onClick={onClear}
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+        </div>
 
         <span className="plushie-dock-divider" aria-hidden="true" />
-
-        {/* Base UI Popover for Collapsible Physics & Squish Tuner */}
-        <Popover.Root open={tunerOpen} onOpenChange={setTunerOpen}>
-          <Popover.Trigger
-            id="btn-toggle-tuner"
-            aria-label="Physics and Squish Tuner"
-            className={clsx(
-              'plushie-dock-btn',
-              'plushie-dock-btn-tuner',
-              tunerOpen && 'is-active',
-            )}
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 16 16"
-              fill="none"
-              aria-hidden="true"
-              className="plushie-dock-icon"
-            >
-              <path
-                d="M2.5 4.5H13.5M2.5 8H13.5M2.5 11.5H13.5"
-                stroke="currentColor"
-                strokeWidth="1.4"
-                strokeLinecap="round"
-              />
-              <circle cx="5.5" cy="4.5" r="1.5" fill="currentColor" />
-              <circle cx="10.5" cy="8" r="1.5" fill="currentColor" />
-              <circle cx="6.5" cy="11.5" r="1.5" fill="currentColor" />
-            </svg>
-            <span className="plushie-tuner-label">Tuner</span>
-          </Popover.Trigger>
-
-          <Popover.Portal>
-            <Popover.Positioner
-              side="top"
-              align="end"
-              sideOffset={12}
-              collisionPadding={12}
-              className="plushie-tuner-positioner"
-            >
-              <Popover.Popup
-                id="plushie-tuner-panel"
-                data-theme={darkMode ? 'dark' : 'light'}
-                className="plushie-tuner"
-              >
-                <header className="plushie-tuner-header">
-                  <Popover.Title className="plushie-tuner-title">
-                    Physics &amp; Squish Tuner
-                  </Popover.Title>
-                  <div className="plushie-tuner-header-actions">
-                    <button
-                      id="btn-reset-tuner"
-                      type="button"
-                      className="plushie-tuner-reset"
-                      onClick={handleResetClick}
-                    >
-                      <span className="plushie-morph-stack">
-                        <span
-                          className={clsx('plushie-morph-item', !resetConfirmed && 'is-current')}
-                          aria-hidden={resetConfirmed}
-                        >
-                          Reset
-                        </span>
-                        <span
-                          className={clsx('plushie-morph-item', resetConfirmed && 'is-current')}
-                          aria-hidden={!resetConfirmed}
-                        >
-                          Done
-                        </span>
-                      </span>
-                    </button>
-                    <Popover.Close
-                      id="btn-close-tuner"
-                      className="plushie-tuner-close"
-                      aria-label="Close tuner"
-                    >
-                      ×
-                    </Popover.Close>
-                  </div>
-                </header>
-
-                <div className="plushie-tuner-columns">
-                  <div className="plushie-tuner-group">
-                    <div className="plushie-tuner-group-label">Physics</div>
-                    {physicsFields.map((field, idx) => (
-                      <TunerSliderRow
-                        key={field.key}
-                        field={field}
-                        value={config[field.key]}
-                        index={idx}
-                        onChange={(v) => onChangeConfig(field.key, v)}
-                      />
-                    ))}
-                  </div>
-
-                  <div className="plushie-tuner-group">
-                    <div className="plushie-tuner-group-label">Squish &amp; Glow</div>
-                    {squishFields.map((field, idx) => (
-                      <TunerSliderRow
-                        key={field.key}
-                        field={field}
-                        value={config[field.key]}
-                        index={idx}
-                        onChange={(v) => onChangeConfig(field.key, v)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </Popover.Popup>
-            </Popover.Positioner>
-          </Popover.Portal>
-        </Popover.Root>
 
         {/* Dark / Light Mode Toggle with rotational blur-masked icon morph */}
         <button
